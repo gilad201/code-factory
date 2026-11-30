@@ -176,3 +176,9 @@ def test_an_override_that_is_off_or_has_no_factory_md_is_ignored(tmp_path):
     (paths.home() / "overrides/core").mkdir()
     (paths.home() / "overrides/core/CLAUDE.md").write_text("guide")
     assert factory_md.override_dir(tmp_path / "core") is None
+
+
+def test_untested_paths_are_read_and_default_to_none():
+    assert factory_md.parse(GOOD).untested_paths == []
+    spec = factory_md.parse(GOOD.replace("shared_paths:", 'untested_paths: ["apps/mobile/**"]\nshared_paths:'))
+    assert spec.untested_paths == ["apps/mobile/**"]

@@ -47,6 +47,7 @@ blocked_skills: [prod-env, run-prod]       # removed from the clone: they touch 
 blocked_agents: [custom-metrics-e2e]       # .claude/agents/<name>.md removed the same way
 context_repos: [acme/shared-lib]                  # siblings to read first (a hint, not a limit)
 shared_paths: [docs/CHANGELOG.md, "gen/**"]       # edited by most tasks: never count as overlap between tasks
+untested_paths: ["apps/mobile/**"]                 # no test runner here: a change only here needs no acceptance test
 ---
 ```
 
@@ -68,6 +69,7 @@ shared_paths: [docs/CHANGELOG.md, "gen/**"]       # edited by most tasks: never 
 | `blocked_skills` | no | workspace | `.claude/skills/<name>` removed from the clone |
 | `blocked_agents` | no | workspace | `.claude/agents/<name>.md` removed from the clone (an agent that reaches prod or a live system) |
 | `context_repos` | no | plan, workspace | `owner/repo` siblings a change here usually needs: read first. A hint, not a limit: the factory can read every onboarded repo checked out under `repos.root` |
+| `untested_paths` | no | checks | parts of the repo with no test runner (a UI app with no tests). A change whose every code file is under these needs no acceptance test: checks lists the files as `manual_check`, the PR asks a person to check them in the running app, and every other check still runs. A change that also touches tested code still needs its test |
 | `shared_paths` | no | plan, the tick | files most tasks edit, so two tasks in this repo may run together although both list them. Globs as in `forbidden_paths`; added to the defaults `README.md` and `docs/TODO.md`. Files here never count as overlap between tasks |
 
 `{changed}` works in any `checks.*` command, and `{changed:<glob>}` keeps only matching files

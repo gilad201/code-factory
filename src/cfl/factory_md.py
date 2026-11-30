@@ -32,6 +32,7 @@ TOP_KEYS = frozenset({
     "blocked_agents",
     "context_repos",
     "shared_paths",
+    "untested_paths",
 })
 REQUIRED = ("version", "setup", "checks", "test_one", "acceptance", "forbidden_paths", "decision_paths")
 CHECK_KEYS = frozenset({"test", "lint", "typecheck"})
@@ -58,6 +59,7 @@ class FactoryMd:
     blocked_agents: list[str] = field(default_factory=list)
     context_repos: list[str] = field(default_factory=list)
     shared_paths: list[str] = field(default_factory=list)
+    untested_paths: list[str] = field(default_factory=list)
     body: str = ""
 
 
@@ -184,6 +186,7 @@ def parse(text: str) -> FactoryMd:
         blocked_agents=_strings("blocked_agents", data.get("blocked_agents") or []),
         context_repos=_strings("context_repos", data.get("context_repos") or []),
         shared_paths=_strings("shared_paths", data.get("shared_paths") or []),
+        untested_paths=_strings("untested_paths", data.get("untested_paths") or []),
         body=body.strip(),
     )
 

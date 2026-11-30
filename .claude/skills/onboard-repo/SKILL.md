@@ -51,6 +51,8 @@ Remove the worktree when done: `git worktree remove --force /tmp/onboard-check`.
 - `limits`: keep `new_dependencies: false` unless the owners say otherwise.
 - `context_repos`: sibling repos (owner/name) a change here usually needs to read first.
 - `shared_paths`: files most tasks touch (a changelog), so two tasks may run together.
+- `untested_paths`: parts of the repo with no test runner (a UI app with no tests). Without it, a change
+  only there can never pass checks, because no test can be added to prove it.
 - `blocked_skills` / `blocked_agents`: `.claude/` skills or agents that reach production or a live
   system; the factory removes them from its worktrees.
 

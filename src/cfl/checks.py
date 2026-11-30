@@ -1,7 +1,9 @@
 """checks: plain code, no model. Is the unit's diff one the repo would accept?
 
 1. The diff: not empty, no forbidden path, within the limits; the decision paths it touches noted.
-2. The acceptance test: with the fix reverted it fails, with the fix it passes (develop.md, step 4).
+2. The acceptance test: with the fix reverted it fails, with the fix it passes (develop.md, step 4). A change
+   whose every code file is under FACTORY.md `untested_paths` (no test runner there) needs none; its files
+   are recorded as `manual_check`, for a person to check in the running app.
 3. The repo's own checks: test, lint ({changed} = the diff's files), typecheck.
 
 A failure is a finished step with `passed: false` and every reason: the tick sends the unit back to
@@ -61,7 +63,12 @@ def check(repo_dir: Path, spec: factory_md.FactoryMd, brief_tests: list[str] = (
         failures.append(f"{code_lines} lines changed outside tests; the limit is {cap}")
 
     tests = _acceptance_tests(changed, brief_tests)
-    if not tests:
+    code = [f for f in changed if not TEST_FILE.search(f)]
+    if not tests and code and spec.untested_paths and all(factory_md.matches(f, spec.untested_paths) for f in code):
+        # FACTORY.md says this part of the repo has no test runner: no test can prove the change, so a
+        # person checks it in the running app (the PR says so); every other check still runs
+        out["manual_check"] = sorted(code)
+    elif not tests:
         failures.append("no acceptance test in the diff: a fix adds or changes a test that fails without it")
     else:
         failures += _fails_before_passes_after(repo_dir, spec, base, changed, tests, out["results"], log=log)

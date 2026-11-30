@@ -577,6 +577,24 @@ def test_a_diff_the_repo_would_reject_fails_with_why(conn, repo, files, why):
     assert not out["passed"] and any(why in f for f in out["failures"]), out["failures"]
 
 
+def test_a_change_only_under_untested_paths_needs_no_acceptance_test_but_runs_every_other_check(conn, repo):
+    from dataclasses import replace
+
+    repo_dir, spec = developed(conn, {"app/screen.js": "export const x = 1\n"})
+    assert "no acceptance test" in checks.check(repo_dir, spec)["failures"][0], "without untested_paths"
+
+    untested = replace(spec, untested_paths=["app/**"])
+    out = checks.check(repo_dir, untested)
+    assert out["passed"], out["failures"]
+    assert out["manual_check"] == ["app/screen.js"]
+    assert [r["check"] for r in out["results"]] == ["test", "lint"], "the repo's own checks still run"
+
+    mixed, spec = developed(conn, {"app/screen.js": "x\n", "src/calc.py": FIXED})
+    out = checks.check(mixed, replace(spec, untested_paths=["app/**"]))
+    assert "no acceptance test" in out["failures"][0], "a change that also touches tested code needs its test"
+    assert "manual_check" not in out
+
+
 def test_test_lines_do_not_count_toward_max_changed_lines(conn, repo):
     long_test = TEST + "".join(f"\n\ndef test_add_{i}():\n    assert add({i}, 2) == {i} + 2\n" for i in range(20))
     repo_dir, spec = developed(conn, {"src/calc.py": FIXED, "tests/test_calc.py": long_test})
