@@ -3,6 +3,7 @@
 A request this refuses raises Refused with the reason; the MCP turns it into a tool error.
 """
 
+import json
 import re
 from collections import deque
 from collections.abc import Iterable
@@ -689,6 +690,40 @@ def retry(conn: psycopg.Connection, task_id: str, who: str = CLI_USER) -> dict:
     drift = pipeline_drift(kind, skip, pipeline)
     if drift is not None:
         reply.update(drift, pipeline_note=_drift_note(task_id, kind, drift))
+    return reply
+
+
+def accept_checks(conn: psycopg.Connection, task_id: str, reason: str, who: str = CLI_USER) -> dict:
+    """A person accepts a failed task's failed checks anyway: each unit's latest checks run that failed is
+    marked accepted (who, why, when), then the task is retried, so it goes on to pr as if they passed. The
+    failures stay in the run's output, and the PR lists them with the reason."""
+    reason = (reason or "").strip()
+    if not reason:
+        raise Refused("accepting failed checks needs a reason: it goes into the PR")
+    _require(conn, task_id, ("failed",), "accept checks for")
+    runs = conn.execute(
+        "SELECT DISTINCT ON (unit_id) id, unit_id, output FROM steps WHERE task_id = %s AND step = 'checks'"
+        " AND state = 'finished' ORDER BY unit_id, id DESC",
+        (task_id,),
+    ).fetchall()
+    failed = [(i, u, o) for i, u, o in runs if o and o.get("passed") is False and not o.get("accepted")]
+    if not failed:
+        raise Refused(f"{task_id} has no failed checks to accept: retry it instead")
+    stamp = {"by": who, "reason": reason, "at": conn.execute("SELECT now()::text").fetchone()[0]}
+    with conn.transaction():
+        for step_id, unit_id, output in failed:
+            conn.execute(
+                "UPDATE steps SET output = output || jsonb_build_object('accepted', %s::jsonb) WHERE id = %s",
+                (json.dumps(stamp), step_id),
+            )
+            failures = output.get("failures", [])
+            db.event(
+                conn, "checks_accepted", task_id=task_id, unit_id=unit_id, step_id=step_id, by=who, reason=reason,
+                failures=failures,
+            )
+    reply = retry(conn, task_id, who)
+    reply["accepted_checks"] = [{"step_id": i, "failures": o.get("failures", [])} for i, _, o in failed]
+    reply["note"] = "the failed checks are accepted: it goes on to pr on the next tick, and the PR lists them"
     return reply
 
 

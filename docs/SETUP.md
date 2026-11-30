@@ -216,6 +216,7 @@ cfl status                                               # the latest 20 tasks
 cfl status --state failed                                # only failed ones
 cfl status -s open                                       # everything not finished
 cfl retry <id>                                           # runs again from the step that failed (failed checks: develop again)
+cfl accept <id> --reason <why>                           # its failed checks are fine: open the PR anyway
 cfl pause <id>                                           # a running step finishes; nothing new starts
 cfl resume <id>                                          # a paused task goes on
 cfl stop <id>                                            # ends it for good: kills its running step
@@ -235,6 +236,9 @@ cfl close <id> --reason <why>                            # a failed or paused ta
   `approved`, or say what is wrong (the learn step takes it).
 - **`post_review`:** `post` puts the review on the PR under your login. `drop` throws it away.
   `edit: <the review>` posts your text instead.
+- **Checks that fail for a reason you accept** (an upgrade that must change the lockfile, a diff that is
+  big by nature): `cfl accept <id> --reason <why>`. The task goes on to open its PR, and the PR lists the
+  failed checks with your reason. A retry would only give develop another round.
 - **`take_issue`:** `cfl claim` found a Linear issue that may already be someone's. `take` claims it,
   `leave` stops the task.
 

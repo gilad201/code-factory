@@ -655,6 +655,7 @@ def test_the_mcp_serves_the_tools_and_a_refusal_is_a_tool_error_with_why(conn, p
         "pause",
         "resume",
         "retry",
+        "accept_checks",
         "close",
         "stop",
         "watch",
@@ -941,3 +942,37 @@ def test_the_operator_skill_names_only_tools_the_mcp_serves():
     assert named and named <= served, sorted(named - served)
     assert skill.startswith("---\nname: use-code-factory\ndescription: ")
     assert "use-code-factory" in mcp_server.INSTRUCTIONS
+
+
+def test_accepting_failed_checks_marks_them_and_sends_the_task_on(conn):
+    task_id = store.add_task(conn, "x", kind="chore", pipeline=["develop", "checks", "pr"])
+    unit = conn.execute("INSERT INTO units (task_id, repo) VALUES (%s, 'acme/calc') RETURNING id", (task_id,)).fetchone()[0]
+    failures = ["forbidden paths changed: pnpm-lock.yaml", "2889 lines changed outside tests; the limit is 600"]
+    conn.execute("INSERT INTO steps (task_id, step, state) VALUES (%s, 'classify', 'finished')", (task_id,))
+    conn.execute(
+        "INSERT INTO steps (task_id, unit_id, step, state) VALUES (%s, %s, 'develop', 'finished')", (task_id, unit)
+    )
+    step = conn.execute(
+        "INSERT INTO steps (task_id, unit_id, step, state, output) VALUES (%s, %s, 'checks', 'finished', %s) RETURNING id",
+        (task_id, unit, json.dumps({"passed": False, "failures": failures, "results": []})),
+    ).fetchone()[0]
+    store.set_state(conn, task_id, "failed", "checks failed after 2 rounds")
+
+    with pytest.raises(ops.Refused, match="needs a reason"):
+        ops.accept_checks(conn, task_id, "  ")
+    reply = ops.accept_checks(conn, task_id, "the lockfile is part of the SDK upgrade", "dana")
+
+    assert reply["state"] == "ready" and reply["accepted_checks"] == [{"step_id": step, "failures": failures}]
+    output = conn.execute("SELECT output FROM steps WHERE id = %s", (step,)).fetchone()[0]
+    assert output["passed"] is False and output["failures"] == failures, "the failures are kept"
+    assert output["accepted"]["by"] == "dana" and output["accepted"]["reason"].startswith("the lockfile")
+    event = conn.execute("SELECT data FROM events WHERE kind = 'checks_accepted'").fetchone()[0]
+    assert event["by"] == "dana" and event["failures"] == failures
+    snap = store.snapshot(conn, task_id)
+    assert next_step(snap) == [Start("pr", unit, 1)], "on to pr, not another develop round"
+
+    with pytest.raises(ops.Refused, match="can't accept checks for a task that is ready"):
+        ops.accept_checks(conn, task_id, "again")
+    store.set_state(conn, task_id, "failed", "x")
+    with pytest.raises(ops.Refused, match="no failed checks to accept"):
+        ops.accept_checks(conn, task_id, "again")

@@ -108,6 +108,13 @@ def build() -> MCPServer:
         return call(ops.retry, task_id, ops.CLI_USER)
 
     @server.tool()
+    def accept_checks(task_id: str, reason: str) -> dict[str, Any]:
+        """Accept a failed task's failed checks anyway, with the developer's reason: the task goes on to open its
+        PR as if they passed, and the PR lists the failures and the reason. Refused for a task that isn't failed,
+        has no failed checks, or without a reason. Only on the developer's explicit request, never on your own."""
+        return call(ops.accept_checks, task_id, reason, ops.CLI_USER)
+
+    @server.tool()
     def close(task_id: str, reason: str) -> dict[str, Any]:
         """Close a failed or paused task a person has already dealt with (e.g. its work was merged in another
         PR), with their reason. It never runs again; the original failure stays in its events and cfl learn

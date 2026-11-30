@@ -714,3 +714,20 @@ def test_a_recheck_holds_its_unit_but_never_the_pipeline():
     assert isinstance(wait, Wait), "the unit waits while its recheck runs"
     runs[-1] = done("recheck", 1, output={"base_sha": "b", "passed": False})
     assert next_step(snap(pipeline, units=[A], runs=runs)) == [Start("learn")], "a finished one is ignored"
+
+
+def test_accepted_failed_checks_go_on_to_pr_and_never_recheck():
+    pipeline = ("develop", "review", "checks", "pr")
+    failed = {"passed": False, "failures": ["forbidden paths changed: pnpm-lock.yaml"]}
+    runs = [done("classify"), done("develop", 1), done("review", 1, output={"verdict": "approve"})]
+    last = done("checks", 1, output=failed)
+    runs.append(last)
+    one = Settings(cycles=1)
+    assert next_step(Snapshot(Task("t-1", "running", pipeline), (A,), tuple(runs), settings=one)) == [
+        Fail("checks failed after 1 rounds: forbidden paths changed: pnpm-lock.yaml")
+    ]
+    accepted = done("checks", 1, output={**failed, "accepted": {"by": "dev", "reason": "the upgrade needs it"}})
+    task = Task("t-1", "ready", pipeline, retried_after=accepted.id)
+    assert next_step(Snapshot(task, (A,), (*runs[:-1], accepted), settings=one)) == [Start("pr", 1)]
+    with_pr = (*runs[:-1], accepted, done("pr", 1, output={"url": "u", "base_sha": "b"}))
+    assert recheck(Snapshot(task, (A,), with_pr, settings=one), 1, "newer") is None, "an accepted run is not rechecked"

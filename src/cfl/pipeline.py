@@ -29,7 +29,9 @@ the same way.
 A person can retry a failed task. The retry fences the runs so far (`Task.retried_after`, the id of the
 last one): a failure inside the fence runs its step again, where a new one fails the task as before. A
 checks failure or a merge conflict on the last round is the exception: develop gets one more round to fix
-it (then review, checks and pr), since the same code would only fail the same way.
+it (then review, checks and pr), since the same code would only fail the same way. A person can instead
+accept the failed checks (`cfl accept`, with a reason): the unit goes on to pr as if they passed, the PR
+says which checks failed and why they were accepted, and no recheck runs on it.
 
 `linear_sync` is the task's Linear issue, beside the pipeline: when to open it, and when to comment
 and move its status. It never holds the pipeline and takes no slot.
@@ -398,9 +400,14 @@ def _answered_this_round(snap: Snapshot, unit: Unit, rnd: int, run: Run) -> bool
     return False
 
 
+def accepted(output: dict) -> bool:
+    """Checks that failed and a person accepted anyway (`cfl accept`): the unit goes on as if they passed."""
+    return bool(output.get("accepted"))
+
+
 def _checks_loop(snap: Snapshot, unit: Unit, rnd: int) -> Action | None:
     run = _last(snap, "checks", unit.id, rnd)
-    if run is None or run.output.get("passed", True):
+    if run is None or run.output.get("passed", True) or accepted(run.output):
         return None
     if rnd < snap.settings.cycles or _retried(snap, run.id):
         # a retry after the last round gives develop one more round with the failures in its brief: running

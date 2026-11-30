@@ -162,6 +162,19 @@ def close(args: argparse.Namespace) -> int:
     return 0
 
 
+def accept(args: argparse.Namespace) -> int:
+    try:
+        with db.connect() as conn:
+            reply = ops.accept_checks(conn, args.task_id, args.reason, ops.CLI_USER)
+    except ops.Refused as error:
+        print(f"cfl: {error}", file=sys.stderr)
+        return 1
+    for run in reply["accepted_checks"]:
+        print(f"accepted checks run {run['step_id']}: {'; '.join(run['failures'])}")
+    print(f"{args.task_id} ready: {reply['note']}")
+    return 0
+
+
 def task_op(args: argparse.Namespace) -> int:
     """`cfl retry | pause | resume | stop TASK`: the ops function in args.op, as close does."""
     try:
@@ -422,6 +435,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("task_id")
     p.add_argument("--reason", required=True, help="what dealt with it, e.g. merged in another PR")
     p.set_defaults(func=close)
+    p = sub.add_parser(
+        "accept", help="accept a failed task's failed checks anyway: it opens its PR, which lists them and your reason"
+    )
+    p.add_argument("task_id")
+    p.add_argument("--reason", required=True, help="why the failures are fine, e.g. the lockfile is part of the upgrade")
+    p.set_defaults(func=accept)
     for name, op, text in (
         (
             "retry",

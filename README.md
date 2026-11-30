@@ -37,12 +37,12 @@ The dashboard is at http://127.0.0.1:7600.
 | Onboard a project | `cfl onboard [--root DIR] [--repo R]... [--name N] [--about TEXT] [--guide FILE] [--scaffold] [--yes] [--dry-run]` |
 | Start / stop / restart | `cfl up` · `cfl down` · `cfl restart` (waits for running steps, then down and up) |
 | Check the machine, a repo | `cfl doctor` · `cfl doctor --repo PATH` |
-| Tasks | `cfl add "text" [--pipeline plan,develop]` · `cfl status [-s open]` · `cfl retry ID` · `cfl pause ID` · `cfl resume ID` · `cfl stop ID` · `cfl close ID --reason TEXT` |
+| Tasks | `cfl add "text" [--pipeline plan,develop]` · `cfl status [-s open]` · `cfl retry ID` · `cfl accept ID --reason TEXT` · `cfl pause ID` · `cfl resume ID` · `cfl stop ID` · `cfl close ID --reason TEXT` |
 | Work that comes to you | `cfl claim` · `cfl claim linear [LABELS]` · `cfl claim slack CHANNEL [--kinds bug,task]` |
 | Teach it | `cfl learn knowledge REPO` · `cfl learn tasks [--repo R]` |
 | Settings | `cfl config` · `cfl config --init` (`~/.code-factory/config.toml`) |
 | Your own FACTORY.md for a repo | `cfl override [on\|off\|status] [REPO]` |
-| The MCP | `cfl mcp` (tools: `add_tasks`, `status`, `task`, `decisions`, `answer`, `set_pipeline`, `pause`, `resume`, `retry`, `close`, `stop`, `watch`, `costs`, `config`, `set_config`, `claims`, `run_claim`) |
+| The MCP | `cfl mcp` (tools: `add_tasks`, `status`, `task`, `decisions`, `answer`, `set_pipeline`, `pause`, `resume`, `retry`, `accept_checks`, `close`, `stop`, `watch`, `costs`, `config`, `set_config`, `claims`, `run_claim`) |
 
 Environment: `CFL_HOME` (default `~/.code-factory`), `CFL_PG_PORT` (7601), `CFL_DSN`,
 `CFL_DASHBOARD_PORT` (7600), `CFL_REPOS_ROOT` (overrides `repos.root`), `CFL_DEVELOPER` (your tag).

@@ -154,6 +154,9 @@ def _checks(ctx: Context) -> list[str]:
     out = ["### Checks", *marks]
     if checks["decision_paths_touched"]:
         out.append(f"- ⚠️ decision paths touched: {', '.join(checks['decision_paths_touched'])}")
+    if accepted := checks.get("accepted"):
+        out.append(f"- ⚠️ these checks failed and {accepted.get('by')} accepted them: {accepted.get('reason')}")
+        out += [f"  - {failure}" for failure in checks.get("failures", [])]
     if manual := checks.get("manual_check"):
         out.append(
             f"- 👀 no test can cover this (FACTORY.md untested_paths): check it in the running app: {', '.join(manual)}"
