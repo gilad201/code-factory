@@ -52,7 +52,12 @@ It writes `[project]` and `[repos]` to `~/.code-factory/config.toml`:
 
 A `CLAUDE.md` in the root folder, above the checkouts, is the project-level guide. Classify reads it
 as routing notes, and every run loads it as the parent of the repo's own `CLAUDE.md`. Use it to say
-which repo owns what.
+which repo owns what. When the root folder also holds other projects, keep the guide inside one of the
+repos and point to it with `--guide` (it becomes `project.guide`):
+
+```sh
+cfl onboard --guide ~/code/myproject/api/REPOS.md
+```
 
 Run `cfl onboard` again at any time to change the list. `--dry-run` prints what it would write.
 

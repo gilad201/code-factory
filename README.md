@@ -34,7 +34,7 @@ The dashboard is at http://127.0.0.1:7600.
 
 | Action | Command |
 |---|---|
-| Onboard a project | `cfl onboard [--root DIR] [--repo R]... [--name N] [--about TEXT] [--scaffold] [--yes] [--dry-run]` |
+| Onboard a project | `cfl onboard [--root DIR] [--repo R]... [--name N] [--about TEXT] [--guide FILE] [--scaffold] [--yes] [--dry-run]` |
 | Start / stop / restart | `cfl up` · `cfl down` · `cfl restart` (waits for running steps, then down and up) |
 | Check the machine, a repo | `cfl doctor` · `cfl doctor --repo PATH` |
 | Tasks | `cfl add "text" [--pipeline plan,develop]` · `cfl status [-s open]` · `cfl retry ID` · `cfl pause ID` · `cfl resume ID` · `cfl stop ID` · `cfl close ID --reason TEXT` |

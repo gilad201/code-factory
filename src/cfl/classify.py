@@ -129,7 +129,7 @@ def _summary(repo: Path) -> str:
 
 
 def _prompt(title: str, body: str, known: dict[str, Path], root: Path | None) -> str:
-    routing = (root or paths.repos_root()) / "CLAUDE.md"
+    routing = root / "CLAUDE.md" if root else paths.project_guide()
     notes = routing.read_text()[:12000] if routing.is_file() else "(none)"
     repos = "\n".join(f"- {name}: {_summary(path)}" for name, path in sorted(known.items()))
     project = " — ".join(p for p in (config.get("project.name"), config.get("project.about")) if p) or "(not described)"

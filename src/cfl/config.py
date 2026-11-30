@@ -32,9 +32,10 @@ DEFAULTS: dict = {
     "concurrency": {"per_repo": 3, "total": 3},
     "gates": {"plan_approval": True, "post_review": True},
     "limits": {"cycles": 2, "run_cost_usd": {}},
-    # Written by `cfl onboard`. name/about tell classify what the project is; allow lists the repos (owner/name)
-    # the factory may work on and open PRs in; empty means every checkout under root.
-    "project": {"name": "", "about": ""},
+    # Written by `cfl onboard`. name/about tell classify what the project is; guide is the project-level
+    # CLAUDE.md ("" = <repos.root>/CLAUDE.md; set it when the root holds other projects too). allow lists the
+    # repos (owner/name) the factory may work on and open PRs in; empty means every checkout under root.
+    "project": {"name": "", "about": "", "guide": ""},
     "repos": {"root": "~/code", "allow": []},
     "pr": {"ready_after_review": True, "recheck": True},  # recheck: the daemon checks open PRs again when the base moves
     "linear": {"sync": False, "team": "", "project": ""},  # on: an issue per task in linear.team

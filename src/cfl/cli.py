@@ -304,6 +304,7 @@ def run_onboard(args: argparse.Namespace) -> int:
             args.scaffold,
             args.dry_run,
             ask=None if args.yes else onboard.interactive_ask(),
+            guide=args.guide,
         )
     except (onboard.Refused, config.Invalid) as error:
         print(f"cfl: {error}", file=sys.stderr)
@@ -472,6 +473,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--repo", action="append", help="a repo the factory may work on (owner/name, name or path); repeat it")
     p.add_argument("--name", help="the project's name")
     p.add_argument("--about", help="one line on what the project is (helps route tasks to repos)")
+    p.add_argument("--guide", help="the project-level CLAUDE.md, when it isn't ROOT/CLAUDE.md (e.g. a file in one repo)")
     p.add_argument("--scaffold", action="store_true", help="write a starting FACTORY.md into allowed repos without one")
     p.add_argument("--yes", action="store_true", help="ask nothing: flags, current settings, else every checkout")
     p.add_argument("--dry-run", action="store_true", help="print what it would write; write nothing")

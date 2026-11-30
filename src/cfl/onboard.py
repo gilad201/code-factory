@@ -6,7 +6,9 @@ line of the file as it was):
 - `repos.root`: the folder that holds the project's checkouts, side by side;
 - `repos.allow`: the repos (owner/name, from each checkout's `origin`) the factory may plan in, develop in
   and open PRs in. Every other checkout under the root is invisible to it;
-- `project.name` / `project.about`: one line on what the project is, for classify's routing.
+- `project.name` / `project.about`: one line on what the project is, for classify's routing;
+- `project.guide`: the project-level CLAUDE.md, when it isn't `<root>/CLAUDE.md` (a root shared with
+  other projects keeps it inside one of the repos).
 
 Then, for each allowed repo, it reports whether `docs/code-factory/FACTORY.md` exists and is valid. A repo
 without one is plan-only until it has one: `--scaffold` writes a starting FACTORY.md with the commands it
@@ -128,12 +130,14 @@ def toml_str(text: str) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ") + '"'
 
 
-def settings_block(name: str, about: str, root: str, allow: list[str]) -> str:
+def settings_block(name: str, about: str, root: str, allow: list[str], guide: str = "") -> str:
     repos = ", ".join(toml_str(r) for r in allow)
     return (
         "[project]\n"
         f"name = {toml_str(name)}\n"
         f"about = {toml_str(about)}\n"
+        + (f"guide = {toml_str(guide)}\n" if guide else "")
+        + 
         "\n"
         "[repos]\n"
         f"root = {toml_str(root)}\n"
@@ -155,10 +159,16 @@ def merge_settings(existing: str, block: str) -> str:
     return f"{text}\n\n{block}" if text else block
 
 
-def write_settings(name: str, about: str, root: Path, allow: list[str], path: Path | None = None) -> Path:
+def home_short(path) -> str:
+    return str(path).replace(str(Path.home()), "~", 1) if path else ""
+
+
+def write_settings(
+    name: str, about: str, root: Path, allow: list[str], guide: str = "", path: Path | None = None
+) -> Path:
     path = path or config.file_path()
-    shown = str(root).replace(str(Path.home()), "~", 1)
-    text = merge_settings(path.read_text() if path.is_file() else "", settings_block(name, about, shown, allow))
+    block = settings_block(name, about, home_short(root), allow, home_short(guide))
+    text = merge_settings(path.read_text() if path.is_file() else "", block)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
     config.load_file(path)  # what was written must load: a broken file is an error now, not on the next tick
@@ -209,9 +219,10 @@ def run(
     dry_run: bool,
     ask: Callable[[str], str] | None = None,
     out=print,
+    guide: str | None = None,
 ) -> int:
     """Interactive when `ask` is given (a terminal); otherwise every value comes from the flags or defaults."""
-    current = {key: config.get(key) for key in ("project.name", "project.about", "repos.root")}
+    current = {key: config.get(key) for key in ("project.name", "project.about", "project.guide", "repos.root")}
 
     def value(given, key, prompt):
         if given is not None:
@@ -231,6 +242,9 @@ def run(
     allow = choose(found, repos, ask)
     name = value(name, "project.name", "Project name")
     about = value(about, "project.about", "One line on what the project is")
+    guide = guide if guide is not None else str(current["project.guide"] or "")
+    if guide and not Path(guide).expanduser().is_file():
+        raise Refused(f"--guide {guide}: no such file")
 
     out("")
     for repo in allow:
@@ -246,11 +260,11 @@ def run(
                 state = f"wrote {factory_md.RELATIVE} ({detect(repo_dir)['stack']}): review it, then commit it"
         out(f"  {repo}: {state}")
 
-    block = settings_block(name, about, str(root_path).replace(str(Path.home()), "~", 1), allow)
+    block = settings_block(name, about, home_short(root_path), allow, home_short(guide))
     if dry_run:
         out(f"\ndry run: would write to {config.file_path()}:\n\n{block}")
         return 0
-    path = write_settings(name, about, root_path, allow)
+    path = write_settings(name, about, root_path, allow, guide)
     out(f"\nwrote [project] and [repos] to {path}")
     out("next: `cfl doctor --repo <checkout>` for each repo, and the onboard-repo skill for any FACTORY.md marked TODO")
     return 0

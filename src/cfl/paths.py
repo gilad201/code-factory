@@ -39,6 +39,16 @@ def repos_root() -> Path:
     return Path(str(config.get("repos.root"))).expanduser()
 
 
+def project_guide() -> Path:
+    """The project-level guide: `project.guide` when set (e.g. a file inside one of the repos), else
+    `<repos.root>/CLAUDE.md`. Classify reads it as routing notes; every run gets it as the parent CLAUDE.md."""
+    from cfl import config
+
+    if explicit := str(config.get("project.guide") or ""):
+        return Path(explicit).expanduser()
+    return repos_root() / "CLAUDE.md"
+
+
 REMOTE = re.compile(r"([^/:\s]+)/([^/:\s]+?)(?:\.git)?/?$")  # the URL's last two segments: owner/name
 
 

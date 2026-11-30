@@ -1,6 +1,6 @@
 """A unit's workspace: a git worktree of the repo at origin/<base>, laid out like the laptop.
 
-    ~/.code-factory/work/<task>/CLAUDE.md      the org CLAUDE.md (repos root), loads as the parent
+    ~/.code-factory/work/<task>/CLAUDE.md      the project guide (paths.project_guide), loads as the parent
     ~/.code-factory/work/<task>/<repo>/        the unit's worktree, branch factory/<task>: the cwd
     ~/.code-factory/work/<task>/<sibling>/     context_repos, detached at origin/<base>, moved to its current
                                                commit on every prepare(), read-only by intent; one that is also
@@ -403,7 +403,7 @@ def _take_out(repo_dir: Path, blocked_skills: list[str], blocked_agents: list[st
 
 
 def _org_claude_md(root: Path) -> None:
-    org = paths.repos_root() / "CLAUDE.md"
+    org = paths.project_guide()
     if org.is_file():
         shutil.copyfile(org, root / "CLAUDE.md")
 
