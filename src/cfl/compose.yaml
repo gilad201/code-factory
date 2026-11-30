@@ -1,0 +1,21 @@
+# cfl's state. Bound to 127.0.0.1 only; the data lives in the named volume, so `cfl down` keeps it.
+name: cfl
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: cfl
+      POSTGRES_PASSWORD: cfl
+      POSTGRES_DB: cfl
+    ports:
+      - "127.0.0.1:${CFL_PG_PORT:-7601}:5432"
+    volumes:
+      - cfl-pg:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cfl -d cfl"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+volumes:
+  cfl-pg:

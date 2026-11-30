@@ -1,0 +1,220 @@
+"""`cfl status` and its --state filter, and the task commands (retry, pause, resume, stop), against a real state."""
+
+import argparse
+import os
+from datetime import UTC, datetime
+
+import pytest
+
+from cfl import cli, ops, paths, restart, store
+
+
+@pytest.fixture
+def state(conn, pg_dsn, monkeypatch):
+    monkeypatch.setenv("CFL_DSN", pg_dsn)  # db.connect() in cli.status reaches the test schema
+    return conn
+
+
+def seed(conn):
+    ids = {}
+    for name in ("new", "running", "paused", "failed", "done"):
+        ids[name] = store.add_task(conn, f"a {name} task")
+        if name != "new":
+            store.set_state(conn, ids[name], name, "boom" if name == "failed" else None)
+    return ids
+
+
+def shown(capsys, *argv):
+    assert cli.main(["status", *argv]) == 0
+    return capsys.readouterr().out
+
+
+@pytest.mark.pg
+def test_status_with_a_state_lists_only_tasks_in_that_state(state, capsys):
+    ids = seed(state)
+    out = shown(capsys, "--state", "failed")
+    assert ids["failed"] in out
+    assert not any(ids[name] in out for name in ("new", "running", "paused", "done"))
+
+
+@pytest.mark.pg
+@pytest.mark.parametrize("argv", [["-s", "running,failed"], ["--state", "running", "--state", "failed"]])
+def test_status_takes_several_states_comma_separated_or_repeated(state, capsys, argv):
+    ids = seed(state)
+    out = shown(capsys, *argv)
+    assert ids["running"] in out and ids["failed"] in out
+    assert not any(ids[name] in out for name in ("new", "paused", "done"))
+
+
+@pytest.mark.pg
+def test_status_open_and_ended_are_groups_of_states(state, capsys):
+    ids = seed(state)
+    opened = shown(capsys, "-s", "open")
+    assert all(ids[name] in opened for name in ("new", "running", "paused"))
+    assert not any(ids[name] in opened for name in ("failed", "done"))
+    ended = shown(capsys, "-s", "ended")
+    assert ids["failed"] in ended and ids["done"] in ended
+    assert not any(ids[name] in ended for name in ("new", "running", "paused"))
+
+
+def test_closed_is_a_state_of_its_own_and_ended_takes_it(monkeypatch):
+    real = ops.TASK_STATES
+    assert cli._states("closed") == ["closed"]
+    assert cli._states("ended") == ["done", "failed", "stopped", "closed"]
+    assert ops.expand_states(["open"]) == ["new", "ready", "running", "waiting", "paused"]
+    with pytest.raises(argparse.ArgumentTypeError, match="unknown state 'archived'"):
+        cli._states("archived")
+
+    monkeypatch.setattr(ops, "TASK_STATES", (*real, "archived"))
+    assert cli._states("ended") == ["done", "failed", "stopped", "closed"], "a new state joins ended by name only"
+
+
+@pytest.mark.pg
+def test_status_closed_lists_closed_tasks_apart_from_failed(state, capsys):
+    ids = seed(state)
+    closed = store.add_task(state, "a closed task")
+    store.set_state(state, closed, "closed", "merged elsewhere")
+    out = shown(capsys, "--state", "closed")
+    assert closed in out and "merged elsewhere" in out
+    assert not any(task_id in out for task_id in ids.values())
+
+
+@pytest.mark.pg
+def test_an_unknown_state_is_refused_with_the_states_it_takes(state, capsys):
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["status", "-s", "broken"])
+    assert stopped.value.code == 2
+    err = capsys.readouterr().err
+    assert "unknown state 'broken'" in err and "failed" in err and "ended" in err
+
+
+@pytest.mark.pg
+def test_status_without_a_state_lists_every_state_and_says_when_a_filter_matches_nothing(state, capsys):
+    ids = seed(state)
+    out = shown(capsys)
+    assert all(task_id in out for task_id in ids.values())
+
+    state.execute("DELETE FROM tasks")
+    store.add_task(state, "only new")
+    assert shown(capsys, "-s", "stopped").splitlines()[0] == "no tasks that are stopped"
+
+
+@pytest.mark.pg
+def test_status_says_it_is_safe_to_restart_when_nothing_runs(state, capsys):
+    seed(state)
+    assert shown(capsys).splitlines()[-1].startswith("safe to restart: yes")
+    assert shown(capsys, "-s", "failed").splitlines()[-1].startswith("safe to restart: yes")
+
+
+@pytest.mark.pg
+def test_status_says_it_is_not_safe_to_restart_and_names_what_runs(state, capsys, monkeypatch):
+    task_id = store.add_task(state, "a task")
+    state.execute("INSERT INTO steps (task_id, step, state) VALUES (%s, 'develop', 'running')", (task_id,))
+    monkeypatch.setattr(cli, "_daemon_pid", os.getpid)
+    paths.home().mkdir(parents=True, exist_ok=True)
+    restart.write_report({"explain": [], "notify": [7], "inputs": False}, datetime.now(UTC))
+    last = shown(capsys).splitlines()[-1]
+    assert "safe to restart: no" in last
+    assert task_id in last and "develop" in last and "notify for decision 7" in last
+
+
+@pytest.mark.pg
+def test_restart_from_the_terminal_takes_a_timeout_and_restarts_when_the_daemon_is_down(state, capsys, monkeypatch):
+    calls = []
+    monkeypatch.setattr(cli, "_daemon_pid", lambda: None)
+    monkeypatch.setattr(cli, "down", lambda _: calls.append("down") or 0)
+    monkeypatch.setattr(cli, "up", lambda _: calls.append("up") or 0)
+    assert cli.main(["restart", "--timeout", "5"]) == 0
+    assert "the daemon isn't running" in capsys.readouterr().out
+    assert calls == ["down", "up"]
+    with pytest.raises(SystemExit) as refused:
+        cli.main(["restart", "--timeout", "0"])
+    assert refused.value.code == 2
+
+
+def failed_task(conn, **fields):
+    task_id = store.add_task(conn, "x", **{"pipeline": ["develop", "checks"], **fields})
+    for step, step_state in (("classify", "finished"), ("develop", "failed")):
+        conn.execute("INSERT INTO steps (task_id, step, state) VALUES (%s, %s, %s)", (task_id, step, step_state))
+    store.set_state(conn, task_id, "failed", "develop failed: boom")
+    return task_id
+
+
+def task_state(conn, task_id):
+    return conn.execute("SELECT state FROM tasks WHERE id = %s", (task_id,)).fetchone()[0]
+
+
+@pytest.mark.pg
+def test_retry_puts_a_failed_task_back_to_ready_as_the_cli_user(state, capsys):
+    task_id = failed_task(state)
+    assert cli.main(["retry", task_id]) == 0
+    out = capsys.readouterr().out
+    assert task_id in out and "ready" in out
+    assert task_state(state, task_id) == "ready"
+    by = state.execute(
+        "SELECT data->>'by' FROM events WHERE task_id = %s AND kind = 'task_retried'", (task_id,)
+    ).fetchone()[0]
+    assert by == "cli-user"
+
+
+@pytest.mark.pg
+def test_retry_prints_the_pipeline_note_when_the_pipeline_drifted(state, capsys):
+    task_id = failed_task(state, kind="feature", pipeline=["plan", "develop", "review", "checks", "pr", "learn"])
+    assert cli.main(["retry", task_id]) == 0
+    out = capsys.readouterr().out
+    assert "ready" in out and "keeps the pipeline it was created with" in out
+
+
+@pytest.mark.pg
+def test_pause_resume_and_stop_a_task_from_the_terminal(state, capsys):
+    task_id = store.add_task(state, "a task")
+    store.set_state(state, task_id, "ready")
+    assert cli.main(["pause", task_id]) == 0
+    assert f"{task_id} paused" in capsys.readouterr().out
+    assert task_state(state, task_id) == "paused"
+    assert cli.main(["resume", task_id]) == 0
+    assert f"{task_id} ready" in capsys.readouterr().out
+    assert task_state(state, task_id) == "ready"
+    assert cli.main(["stop", task_id]) == 0
+    assert f"{task_id} stopped" in capsys.readouterr().out
+    assert task_state(state, task_id) == "stopped"
+
+
+def test_override_turns_a_repos_override_off_and_on_and_lists_it(tmp_path, capsys):
+    from test_factory_md import override, write_config
+
+    folder = override(paths.home() / "overrides/core")
+    assert cli.main(["override"]) == 0
+    out = capsys.readouterr().out
+    assert f"overrides.dir: {paths.home() / 'overrides'}" in out
+    assert "core" in out and " on " in out and str(folder) in out
+    assert cli.main(["override", "off", "acme/core"]) == 0
+    assert not folder.exists() and folder.with_name("core.off").is_dir()
+    assert cli.main(["override", "on", "core"]) == 0
+    assert folder.is_dir()
+
+    write_config(f'[overrides.repos]\nweb = "{tmp_path}/w"\n')
+    override(tmp_path / "w")
+    capsys.readouterr()
+    assert cli.main(["override", "status", "web"]) == 0
+    out = capsys.readouterr().out
+    assert f"{tmp_path}/w" in out and "overrides.repos.web" in out
+    assert not any(line.startswith("core") for line in out.splitlines()), "only the repo asked for"
+
+    assert cli.main(["override", "on", "nothing"]) == 1
+    assert "cfl: no override" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        cli.main(["override", "on"])
+
+
+@pytest.mark.pg
+def test_a_refused_task_command_exits_1_and_says_why(state, capsys):
+    new = store.add_task(state, "a new task")
+    assert cli.main(["resume", new]) == 1
+    assert "cfl: can't resume a task that is new" in capsys.readouterr().err
+    assert cli.main(["retry", "t-nope"]) == 1
+    assert "no task t-nope" in capsys.readouterr().err
+    stopped = store.add_task(state, "a stopped task")
+    store.set_state(state, stopped, "stopped")
+    assert cli.main(["pause", stopped]) == 1
+    assert "cfl: can't pause a task that is stopped" in capsys.readouterr().err

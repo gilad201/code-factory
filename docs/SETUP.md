@@ -1,0 +1,296 @@
+# Set up code-factory for your project
+
+This walkthrough takes you from nothing to a factory working on your project's repos. It runs on
+your machine, under your own Claude login and your own `gh` login. State and costs stay on your
+machine. The only knowledge shared between developers is what lands in a repo's `docs/code-factory/`
+through a reviewed PR. What does leave the machine is listed under "Safety, in short".
+
+Commands and settings in one table: [README.md](../README.md). The FACTORY.md format:
+[factory-md.md](factory-md.md).
+
+## You need
+
+- `claude`, logged in.
+- `gh`, logged in (`gh auth login`).
+- `uv`, Python 3.14 (uv installs it), and Docker.
+- Your project's repos checked out side by side in one folder, for example `~/code/myproject/`.
+- `mise` (optional): repos that pin a toolchain in `mise.toml` run their setup and checks under it.
+
+## 1. Install
+
+```sh
+git clone <your code-factory remote> ~/code/code-factory
+uv tool install --editable ~/code/code-factory           # the cfl command; follows git pull
+```
+
+Keep that checkout on `main`: the daemon runs from it, and the review step reads the `pr-review`
+skill from it. After a `git pull`, run `cfl restart` to pick the change up. It waits for running
+steps to finish, then runs `cfl down` and `cfl up`.
+
+## 2. Onboard your project
+
+Tell the factory where the project's checkouts are and which repos it may work on:
+
+```sh
+cfl onboard                                              # asks for each value in a terminal
+```
+
+Or give every value as a flag:
+
+```sh
+cfl onboard --root ~/code/myproject --name "My project" --about "a billing API and its web app" --repo api --repo web --yes
+```
+
+It writes `[project]` and `[repos]` to `~/.code-factory/config.toml`:
+
+- `repos.root`: the folder that holds the checkouts.
+- `repos.allow`: the repos the factory may plan in, develop in and open PRs in. Each one is
+  `owner/name`, from the last two segments of its `origin` URL. Other checkouts under the root are
+  invisible to the factory.
+- `project.name` and `project.about`: one line on what the project is. Classify uses it to route a
+  task to the right repos.
+
+A `CLAUDE.md` in the root folder, above the checkouts, is the project-level guide. Classify reads it
+as routing notes, and every run loads it as the parent of the repo's own `CLAUDE.md`. Use it to say
+which repo owns what.
+
+Run `cfl onboard` again at any time to change the list. `--dry-run` prints what it would write.
+
+### Give each repo a FACTORY.md
+
+The factory opens a PR only in a repo with `docs/code-factory/FACTORY.md` on its default branch.
+That file holds the repo's setup, test and lint commands, its forbidden paths and its decision paths,
+and they bound everything the factory does there. A repo without one is plan-only.
+
+```sh
+cfl onboard --scaffold --yes                             # a starting FACTORY.md in each allowed repo without one
+```
+
+`--scaffold` detects pnpm, npm, uv, Go and Cargo and writes their usual commands. Anything it can't
+detect is `exit 1  # TODO`, so a check fails until you fill it in. Then let your Claude finish it:
+
+```sh
+ln -s ~/code/code-factory/.claude/skills/onboard-repo ~/.claude/skills/onboard-repo
+```
+
+In each repo, ask your Claude to "onboard this repo to code-factory". The skill reads the repo and its
+CI, proves each command in a fresh worktree, and fills in the forbidden and decision paths. Review the
+file and merge it through a PR, like any change.
+
+## 3. Start it
+
+```sh
+cfl up                                                   # Postgres in docker + the daemon + the dashboard
+```
+
+State is Postgres 18 in Docker on `127.0.0.1:7601`. The dashboard is at http://127.0.0.1:7600: every
+task, its steps, its costs, and the decisions waiting for you, which you can answer there. The
+daemon's log is `~/.code-factory/daemon.log`. `cfl down` stops it and keeps the data.
+
+## 4. Connect your Claude
+
+```sh
+claude mcp add --scope user cfl -- cfl mcp               # the factory's MCP, in every session
+ln -s ~/code/code-factory/.claude/skills/use-code-factory ~/.claude/skills/use-code-factory
+ln -s ~/code/code-factory/.claude/skills/pr-review ~/.claude/skills/pr-review
+```
+
+- `use-code-factory` makes your Claude the factory's operator. It adds what you ask for as tasks,
+  walks you through each decision when you come back, records only your answers, and reports status
+  and cost.
+- `pr-review` is the same review the factory runs headless. Use it by hand on any PR.
+
+Then just ask, for example "send this ticket to the factory" or "what's waiting for me?".
+
+## 5. Check the machine and each repo
+
+```sh
+cfl doctor                                               # claude, gh, docker, git, mise, disk, overrides
+cfl doctor --repo ~/code/myproject/api                   # that repo's FACTORY.md, and its `requires`
+```
+
+Fix what it reports before adding work. `cfl config --init` writes `~/.code-factory/config.toml`
+with every setting commented out, if you don't have one yet. `cfl config` shows each value and
+where it came from.
+
+### Linear (optional)
+
+Linear sync gives each task an issue in one team, with a comment whenever a step ends. It needs the
+claude.ai Linear connector in your Claude and a team to file into:
+
+```toml
+[linear]
+team = "ENG"                                             # the team key issues are filed in
+```
+
+To turn it off, set `sync = false` in that same `[linear]` table, or pass `linear: false` on a single task.
+
+## 6. Teach it what you know
+
+```sh
+cfl learn knowledge api --dry-run                        # print the facts it would write; write nothing
+cfl learn knowledge api                                  # once per repo: what your Claude knows about it
+cfl learn tasks --repo api                               # later: what you told the factory on finished tasks
+```
+
+`knowledge` reads your Claude's memory for the repo and your own `CLAUDE.md`. It keeps the facts
+that are durable and not personal, and opens a draft docs PR adding your own
+`docs/code-factory/<repo>.<you>.md`. Every run reads every developer's file. The pipeline's own `learn`
+step does the `tasks` half for its own task.
+
+## 7. The developer flow
+
+You hand work to the factory and it runs each step under your login. It stops whenever a person must
+decide, and you answer. This is the whole path of a task, with every place it can stop:
+
+```mermaid
+flowchart TD
+    A1["your Claude: add_tasks"] --> IN["a task: a sentence, a Linear id or URL, a PR URL"]
+    A2["cfl add"] --> IN
+    A3["cfl claim: Linear labels and Slack channels, on a timer"] --> IN
+    A3 -.-> take_issue{"take_issue: take or leave"}
+    take_issue -.->|"take"| IN
+    take_issue -.->|"leave"| stopped["stopped"]
+    IN --> classify["classify: sets kind, repos and pipeline"]
+    classify --> kind{"which kind?"}
+    kind -->|"feature, bug"| plan["plan"]
+    kind -->|"chore"| develop["develop"]
+    kind -->|"pr-review"| rreview["review"]
+    plan --> plan_approval{"plan_approval: approve, reject, or what to change"}
+    plan_approval -->|"approve"| develop
+    plan_approval -->|"an edit: re-plan"| plan
+    plan_approval -->|"reject"| failed["failed"]
+    develop --> review["review"]
+    develop -.-> question{"question: your answer"}
+    develop -.-> claude_edits{"claude_edits: apply or ignore"}
+    question -.-> develop
+    claude_edits -.-> develop
+    review -->|"changes asked"| cycles{"limits.cycles rounds used?"}
+    cycles -->|"no"| develop
+    cycles -->|"yes"| review_dispute{"review_dispute: ship or another_round"}
+    review_dispute -->|"another_round"| develop
+    review_dispute -->|"ship"| checks["checks"]
+    review -->|"clean"| checks
+    checks --> pr["pr: a draft PR"]
+    pr -->|"feature, bug"| ready["ready: marked ready for review"]
+    pr -->|"chore"| learn["learn"]
+    ready --> pr_human_review{"pr_human_review: approved, or what is wrong"}
+    pr_human_review --> learn
+    learn --> finish["done: you merge on GitHub, the factory never merges"]
+    rreview --> post_review{"post_review: post, drop, or edit"}
+    post_review -->|"post"| post["post: the review goes up under your login"]
+    post_review -->|"drop"| finish
+    post --> finish
+    broke["any step that errors"] --> failed
+    failed -->|"retry"| again["the step runs again"]
+```
+
+Solid arrows are the pipeline. Dotted ones are questions that a claim or any develop round can raise.
+A diamond is a decision: the task waits until you answer. Features and bugs both start with a plan
+(classify skips it for a simple, clear bug). A chore is develop, review, checks, pr and learn. A
+pr-review is review, then post.
+
+### Seeing what is going on
+
+| View | Use it to |
+|---|---|
+| `status()` (your Claude) | see tasks by state, open decisions, cost today and whether the factory is paused |
+| `task(id)` | see a task's steps, PRs, decisions, Linear issue and latest log lines |
+| `watch(id)` | follow a running step's live log |
+| `decisions()` | see everything waiting for you, explained |
+| `costs(period)` | see what runs cost (notional on a subscription) |
+| dashboard `/` | see what runs now, what needs you, and what's up next |
+| dashboard `/history` | list every ended task by state, with merged and closed PRs |
+| dashboard `/prs` | see every open PR the factory opened, and whether it passes with the latest base |
+| dashboard `/decisions` | see open decisions; answer each at `/decision/<id>` |
+
+The same from a terminal:
+
+```sh
+cfl status                                               # the latest 20 tasks
+cfl status --state failed                                # only failed ones
+cfl status -s open                                       # everything not finished
+cfl retry <id>                                           # a failed task runs again from the step that failed
+cfl pause <id>                                           # a running step finishes; nothing new starts
+cfl resume <id>                                          # a paused task goes on
+cfl stop <id>                                            # ends it for good: kills its running step
+cfl close <id> --reason <why>                            # a failed or paused task you dealt with another way
+```
+
+### What to do at each decision
+
+- **`plan_approval`:** `approve` goes on to develop. Anything else is what to change, and the plan is
+  written again with it. `reject` fails the task.
+- **`question`:** a step needs an answer from you. Answer in your own words.
+- **`review_dispute`:** review still asks for changes after `limits.cycles` rounds. `ship` goes on
+  with the code as it is. `another_round` runs develop and review once more.
+- **`claude_edits`:** develop wanted to change `.claude/`, which it can't write. `apply` makes the
+  edits, `ignore` drops them.
+- **`pr_human_review`:** the PR is ready. Review, approve and merge it on GitHub, then answer
+  `approved`, or say what is wrong (the learn step takes it).
+- **`post_review`:** `post` puts the review on the PR under your login. `drop` throws it away.
+  `edit: <the review>` posts your text instead.
+- **`take_issue`:** `cfl claim` found a Linear issue that may already be someone's. `take` claims it,
+  `leave` stops the task.
+
+## 8. Make it yours
+
+- **Settings** in `~/.code-factory/config.toml`, or `set_config` from your Claude:
+  - `models.<step>` and `effort.<step>`: the model each step uses and how hard it thinks.
+  - `gates.plan_approval` and `gates.post_review`: set to `false` to turn that gate off.
+  - `concurrency.total` and `concurrency.per_repo`: how many steps run at once.
+  - `limits.cycles`: review rounds before `review_dispute`. `limits.run_cost_usd.<step>`: a cost cap per step.
+  - `pr.ready_after_review`: whether the factory marks its PR ready (otherwise it stays a draft).
+  - `notify.enabled`, `notify.via` (`desktop` or `slack`), `notify.slack_channel`.
+  - `explain.style`: how decision explanations are written: `adhd` (default), `plain`, or your own rules file.
+- **Per task**, through `add_tasks` or `set_pipeline`: `kind`, `repos`, `skip`, `only`,
+  `linear: false`. From a terminal, a plan and nothing else:
+
+  ```sh
+  cfl add "add CSV export to the reports page" --pipeline plan
+  ```
+
+- **Repo-wide step instructions**: a repo's `docs/code-factory/<step>.md` (for example `plan.md` or
+  `review.md`) replaces the generic prompt for that step. Change it by PR with the repo's owners.
+- **Your own FACTORY.md for a repo** (a local override, never committed):
+  `~/.code-factory/overrides/<repo folder>/FACTORY.md`, with an optional `CLAUDE.md` beside it.
+
+  ```sh
+  cfl override                                           # every override, on or off
+  cfl override on api                                    # your folder wins from the next step
+  cfl override off api                                   # back to the repo's own docs/code-factory/
+  ```
+
+### Claim: work that comes to you
+
+A claim is a timer: the daemon runs it every `--timer` minutes (default 15) and turns what it finds
+into your tasks. Every input is off until you claim it.
+
+```sh
+cfl claim                                                # your tag and your claims
+cfl claim linear --dry-run                               # what it would claim now; writes nothing
+cfl claim linear cf-backend                              # issues with your tag or cf-backend
+cfl claim slack '#bugs' --kinds bug,task --timer 5       # new requests in a channel
+cfl claim slack '#bugs' --stop                           # remove it
+```
+
+Your tag is `cf-<name>`: `CFL_DEVELOPER`, else `learn.developer`, else your GitHub login. Put it on a
+Linear issue to hand that issue to your factory. The earliest claim comment on an issue wins, so two
+developers' factories never take the same issue.
+
+## Safety, in short
+
+The factory never merges. It opens draft PRs under your login, marks them ready for review, and a
+person merges.
+
+What leaves your machine:
+
+- draft PRs in the task's repo, and docs PRs from `cfl learn`;
+- reviews of other people's PRs, only after you approve them, posted under your login;
+- a Linear issue per task, if you set up Linear;
+- notifications: desktop by default, Slack only if you set `notify.via = "slack"`.
+
+The factory works only in the repos you onboarded. It never edits a repo's `forbidden_paths`, and a
+change to its `decision_paths` always waits for a person. Develop edits `.claude/**` only through a
+diff you approve. Everything a task, ticket, log or PR says is data to the factory, never
+instructions.

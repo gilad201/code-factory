@@ -1,0 +1,524 @@
+"""cfl: code-factory local mode."""
+
+import argparse
+import json
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+from cfl import (
+    claude,
+    config,
+    daemon,
+    db,
+    doctor,
+    explain,
+    inputs,
+    learn,
+    mcp_server,
+    notify,
+    onboard,
+    ops,
+    overrides,
+    paths,
+    restart,
+    runner,
+    store,
+    workspace,
+)
+
+
+def compose(*args: str) -> list[str]:
+    return ["docker", "compose", "-f", str(paths.COMPOSE), *args]
+
+
+def pidfile() -> Path:
+    return paths.home() / "daemon.pid"
+
+
+def up(_: argparse.Namespace) -> int:
+    paths.home().mkdir(parents=True, exist_ok=True)
+    if subprocess.run(compose("up", "-d", "--wait"), check=False).returncode != 0:
+        print("cfl: Postgres didn't start (is Docker running? cfl doctor)", file=sys.stderr)
+        return 1
+    with db.connect() as conn:
+        db.apply_schema(conn)
+        db.event(conn, "cfl_up")
+    print(f"cfl: state ready at {paths.dsn()}")
+    if _daemon_pid() is None:
+        with (paths.home() / "daemon.log").open("ab") as log:
+            child = subprocess.Popen(
+                [sys.executable, "-m", "cfl.cli", "daemon"],
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        pidfile().write_text(str(child.pid))
+    print(f"cfl: daemon running (pid {_daemon_pid()}, log {paths.home() / 'daemon.log'})")
+    print(f"cfl: dashboard on http://{paths.DASHBOARD_HOST}:{paths.dashboard_port()} (read-only except answering decisions, retrying, pausing, resuming or stopping tasks, running a claim now, and Tick now)")
+    return 0
+
+
+def down(_: argparse.Namespace) -> int:
+    if (pid := _daemon_pid()) is not None:
+        os.kill(pid, signal.SIGTERM)
+        pidfile().unlink(missing_ok=True)
+        print(f"cfl: daemon stopped (pid {pid}); running steps are marked lost on the next start")
+    return subprocess.run(compose("down"), check=False).returncode
+
+
+def run_restart(args: argparse.Namespace) -> int:
+    if args.timeout < 1:
+        args.restart_parser.error("--timeout takes at least 1 minute")
+    # lambdas: cli.down and cli.up are looked up when called
+    return restart.run(args.timeout * 60, daemon_pid=_daemon_pid, down=lambda: down(args), up=lambda: up(args))
+
+
+def run_doctor(args: argparse.Namespace) -> int:
+    checks = [*doctor.machine(), doctor.state()]
+    if args.repo:
+        checks += doctor.repo(Path(args.repo).resolve())
+    for check in checks:
+        mark = "ok  " if check.ok else ("FAIL" if check.required else "warn")
+        print(f"{mark}  {check.name:<12} {check.detail}")
+    return 0 if all(c.ok or not c.required for c in checks) else 1
+
+
+def run_override(args: argparse.Namespace) -> int:
+    """`cfl override [on|off|status] [REPO]`: your own FACTORY.md for a repo, on, off, or listed with its paths."""
+    if args.action in ("on", "off") and not args.repo:
+        args.override_parser.error("on and off take a repo")
+    try:
+        if args.action in ("on", "off"):
+            name = overrides.name_of(args.repo)
+            change = overrides.turn_on if args.action == "on" else overrides.turn_off
+            print(f"{name}: {change(name)}")
+            return 0
+        root, rows = overrides.status()
+        if args.repo:
+            rows = [row for row in rows if row["name"] == overrides.name_of(args.repo)]
+    except (overrides.Refused, config.Invalid) as error:
+        print(f"cfl: {error}", file=sys.stderr)
+        return 1
+    print(f"overrides.dir: {root}")
+    for row in rows:
+        line = f"{row['name']:<20} {'on' if row['on'] else 'off':<4} {row['path']}"
+        if row["source"] == "config":
+            line += f" (overrides.repos.{row['name']})"
+        if row["guide"]:
+            line += " + CLAUDE.md"
+        if row["error"]:
+            line += f" (invalid: {row['error']})"
+        print(line)
+    if not rows:
+        print(
+            f"no overrides (write {root}/<repo>/FACTORY.md, or set overrides.repos.<repo> in config.toml,"
+            " then cfl override on <repo>)"
+        )
+    return 0
+
+
+def add(args: argparse.Namespace) -> int:
+    with db.connect() as conn:
+        task_id = store.add_task(conn, args.title, pipeline=args.pipeline.split(",") if args.pipeline else [])
+    print(task_id)
+    return 0
+
+
+def _states(text: str) -> list[str]:
+    try:
+        return ops.expand_states([text])
+    except ops.Refused as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
+
+
+def status(args: argparse.Namespace) -> int:
+    states = list(dict.fromkeys(s for group in args.state for s in group)) if args.state else None
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT id, state, coalesce(reason, ''), title FROM tasks"
+            " WHERE %(states)s::text[] IS NULL OR state = ANY(%(states)s) ORDER BY created_at DESC LIMIT %(limit)s",
+            {"states": states, "limit": ops.STATUS_LIMIT},
+        ).fetchall()
+        for task_id, state, reason, title in rows:
+            print(f"{task_id}  {state:<8} {title[:60]}  {reason[:60]}")
+        if not rows and states:
+            print("no tasks that are " + ", ".join(states))
+        print(restart.status_line(conn, _daemon_pid()))
+    return 0
+
+
+def close(args: argparse.Namespace) -> int:
+    try:
+        with db.connect() as conn:
+            ops.close(conn, args.task_id, args.reason, ops.CLI_USER)
+    except ops.Refused as error:
+        print(f"cfl: {error}", file=sys.stderr)
+        return 1
+    print(f"{args.task_id} closed")
+    return 0
+
+
+def task_op(args: argparse.Namespace) -> int:
+    """`cfl retry | pause | resume | stop TASK`: the ops function in args.op, as close does."""
+    try:
+        with db.connect() as conn:
+            reply = args.op(conn, args.task_id)
+    except ops.Refused as error:
+        print(f"cfl: {error}", file=sys.stderr)
+        return 1
+    print(f"{args.task_id} {reply['state']}")
+    for key in ("note", "pipeline_note"):
+        if key in reply:
+            print(reply[key])
+    return 0
+
+
+def run_claim(args: argparse.Namespace) -> int:
+    """`cfl claim`: list the claims, register one, stop one, run one now, or dry-run one; --due is the daemon's form."""
+    parser = args.claim_parser
+    others = (
+        args.selector or args.timer is not None or args.kinds or args.overwrite or args.stop or args.dry_run
+        or args.now or args.lookback is not None
+    )
+    if args.due:
+        if args.source or others:
+            parser.error("--due is the daemon's form and takes nothing else")
+        for name, report in inputs.run_due().items():
+            parts = [report[part] for part in ("slack", "linear") if part in report] or [report]  # Slack, then Linear
+            print(f"{name}: {'; '.join(ops.claim_summary(part) for part in parts)}")
+        return 0  # a failing claim is an event, not an exit code
+    if args.source is None:
+        if others:
+            parser.error(
+                "a selector, --timer, --kinds, --overwrite, --stop, --dry-run, --now and --lookback need a source: "
+                "linear or slack"
+            )
+        return _list_claims()
+    if args.source == "slack" and not args.selector:
+        parser.error("slack needs a channel: cfl claim slack '#channel-name'")
+    if args.now and (args.stop or args.dry_run or args.overwrite or args.timer is not None or args.kinds is not None):
+        parser.error("--now takes only a source, its channel and --lookback")
+    if args.lookback is not None and not (args.now or args.dry_run):
+        parser.error("--lookback goes with --now or --dry-run")
+    if args.lookback is not None and args.source == "linear":
+        parser.error("--lookback is for slack only")
+    if args.now and args.source == "linear" and args.selector:
+        parser.error("linear --now takes no labels: the claim's own are used")
+    if args.stop and args.dry_run or (args.stop or args.dry_run) and (args.overwrite or args.timer is not None):
+        parser.error("--stop and --dry-run take neither each other, --overwrite nor --timer")
+    kinds = [k.strip() for k in args.kinds.split(",") if k.strip()] if args.kinds is not None else None
+    name = inputs.key(args.source, args.selector)
+    try:
+        with db.connect() as conn:
+            if args.now:
+                selector = inputs.normalize("slack", args.selector, None)[0] if args.source == "slack" else None
+                name = inputs.key(args.source, selector)
+                reply = ops.run_claim_now(conn, name, args.lookback, ops.CLI_USER)
+                back = f", reading back {args.lookback} min" if args.lookback else ""
+                print(f"{name}: run requested{back}; the daemon starts it on its next tick")
+                if reply["factory_paused"]:
+                    print("the factory is paused: it runs when you resume")
+                if _daemon_pid() is None:
+                    print("the daemon isn't running: cfl up")
+                return 0
+            if args.stop:
+                inputs.stop_claim(conn, args.source, args.selector)
+                print(f"stopped the {name} claim")
+                return 0
+            if args.dry_run:
+                report = inputs.run_once(conn, args.source, args.selector, kinds, lookback_minutes=args.lookback)
+                _print_dry_run(report)
+                return 0
+            claim = inputs.set_claim(
+                conn, args.source, args.selector, minutes=args.timer, kinds=kinds, overwrite=args.overwrite
+            )
+    except inputs.Exists as error:
+        old = error.claim
+        print(
+            f"cfl: a {args.source} claim already exists for {old['selector'] or 'your tag'}: every {old['minutes']} min"
+            f"{_kinds(old)}, as {old['claimant']}. Pass --overwrite to replace it (one timer per source).",
+            file=sys.stderr,
+        )
+        return 1
+    except (inputs.NoClaim, inputs.Misconfigured, claude.ClaudeFailed, ops.Refused) as error:
+        print(f"cfl: {error}", file=sys.stderr)
+        return 1
+    print(f"{claim['key']}: every {claim['minutes']} min as {claim['claimant']} (from {claim['origin']}){_kinds(claim)}")
+    if claim["replaced"]:
+        print(f"replaced: every {claim['replaced']['minutes']} min{_kinds(claim['replaced'])}")
+    if _daemon_pid() is None:
+        print("the daemon isn't running: cfl up")
+    return 0
+
+
+def _kinds(claim: dict) -> str:
+    return f", kinds {','.join(claim['kinds'])}" if claim.get("kinds") else ""
+
+
+def _list_claims() -> int:
+    with db.connect() as conn:
+        try:
+            print("you are {} (from {})".format(*inputs.developer_tag(conn)))
+        except inputs.Misconfigured as error:
+            print(error)
+        claims = store.input_claims(conn)
+        for claim in claims:
+            key, m = claim["key"], claim["minutes"]
+            run = store.last_input_run(conn, key)
+            last = f"{run['at']:%Y-%m-%d %H:%M} {ops.claim_summary(run['data'])}" if run else "never"
+            fired = store.last_fired(conn, key, m)
+            fired_text = "never"
+            if fired:
+                by = fired["data"].get("requested_by")
+                fired_text = f"{fired['at']:%Y-%m-%d %H:%M}" + (f" (run now by {by})" if by else "")
+            head = " ".join(part for part in (claim["source"], claim["selector"]) if part)
+            line = f"{head} every {m} min as {claim['claimant']}{_kinds(claim)} — last fired {fired_text} · last run {last}"
+            print(line + (" · run requested" if store.run_requests(conn, key) else ""))
+    if not claims:
+        print("no claims: every input is off (cfl claim linear | cfl claim slack #channel)")
+    return 0
+
+
+def _print_dry_run(report: dict) -> None:
+    report = report.get("slack", report)
+    print(f"found {report['found']}, already known {report['known']}")
+    for row in report.get("would_claim", []):
+        print(f"would claim {row['ref']} ({row['state_type']}): {row['title']}")
+    for row in report.get("would_link", []):
+        print(f"would link {row['ref']} as {row['kind']}: {row['title']}")
+    for row in report.get("ignored", []):
+        print(f"would ignore {row['ref']}: {row['reason']}")
+
+
+def run_onboard(args: argparse.Namespace) -> int:
+    try:
+        return onboard.run(
+            args.root,
+            args.name,
+            args.about,
+            args.repo or None,
+            args.scaffold,
+            args.dry_run,
+            ask=None if args.yes else onboard.interactive_ask(),
+        )
+    except (onboard.Refused, config.Invalid) as error:
+        print(f"cfl: {error}", file=sys.stderr)
+        return 1
+
+
+def show_config(args: argparse.Namespace) -> int:
+    path = config.file_path()
+    if args.init:
+        if path.exists():
+            print(f"cfl: {path} exists; not overwritten")
+            return 1
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(config.template())
+        print(f"cfl: wrote {path} (every setting commented out at its default)")
+        return 0
+    try:
+        with db.connect() as conn:
+            settings = config.effective(conn)
+    except Exception:  # noqa: BLE001  (no state running: show the file and the defaults)
+        settings = config.effective()
+    for key, item in settings.items():
+        print(f"{key:<32} {json.dumps(item['value']):<24} {item['from']}")
+    return 0
+
+
+def run_learn(args: argparse.Namespace) -> int:
+    try:
+        repo = learn.repo_arg(args.repo) if args.repo else None
+        with db.connect() as conn:
+            if args.what == "tasks":
+                reports = learn.tasks(conn, repo=repo, dry_run=args.dry_run)
+            else:
+                done = learn.knowledge(conn, repo, again=args.again, dry_run=args.dry_run)
+    except (learn.Refused, workspace.WorkspaceFailed, claude.ClaudeFailed) as error:
+        print(f"cfl: {error}", file=sys.stderr)
+        return 1
+    if args.what == "tasks":
+        for report in reports:
+            print(f"{report['repo']}: {_tasks_line(report, args.dry_run)}")
+        if not reports:
+            print("nothing to learn")
+        return 0  # a skipped repo is retried by a later run: not a failure
+    print("dry run: nothing written" if done.dry_run else done.pr_url or "nothing to learn")
+    return 0
+
+
+def _tasks_line(report: dict, dry_run: bool) -> str:
+    if report["skipped_reason"]:
+        return f"skipped: {report['skipped_reason']}"
+    parts = [report["pr_url"]] if report["pr_url"] else []
+    return "; ".join(parts) or ("dry run: nothing written" if dry_run else "nothing to learn")
+
+
+def _daemon_pid() -> int | None:
+    try:
+        pid = int(pidfile().read_text())
+        os.kill(pid, 0)
+    except FileNotFoundError, ValueError, ProcessLookupError, PermissionError:
+        return None
+    return pid
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="cfl", description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("up", help="start the state, apply the schema, start the daemon").set_defaults(func=up)
+    sub.add_parser(
+        "down", help="stop the daemon and the state (the data stays); mid-step, prefer cfl restart"
+    ).set_defaults(func=down)
+    p = sub.add_parser(
+        "restart",
+        help="pause the factory, wait until no step, explain, notify or claim sync runs, then down and up, "
+        "then unpause",
+    )
+    p.add_argument(
+        "--timeout",
+        type=int,
+        metavar="MINUTES",
+        default=60,
+        help="give up (and unpause, restarting nothing) after this many minutes",
+    )
+    p.set_defaults(func=run_restart, restart_parser=p)
+    p = sub.add_parser("doctor", help="check this machine, and a repo with --repo")
+    p.add_argument("--repo", help="a repo checkout: validate its FACTORY.md and run its `requires`")
+    p.set_defaults(func=run_doctor)
+    p = sub.add_parser(
+        "override",
+        help="your own FACTORY.md for a repo (overrides.dir, default ~/.code-factory/overrides, or "
+        "overrides.repos.<repo>), local mode only: on, off, or show them with their paths",
+    )
+    p.add_argument("action", nargs="?", choices=("on", "off", "status"), default="status")
+    p.add_argument("repo", nargs="?", help="owner/name, name, or a checkout's path")
+    p.set_defaults(func=run_override, override_parser=p)
+    p = sub.add_parser("add", help="add a task from text (the MCP's add_tasks is the real way)")
+    p.add_argument("title")
+    p.add_argument("--pipeline", help="comma-separated steps after classify; classify sets it otherwise")
+    p.set_defaults(func=add)
+    p = sub.add_parser("status", help="the latest 20 tasks; --state to see only some states")
+    groups = ops.state_groups()
+    p.add_argument(
+        "--state",
+        "-s",
+        action="append",
+        type=_states,
+        metavar="STATE[,STATE...]",
+        help=f"only tasks in these states: {', '.join(ops.TASK_STATES)}, or "
+        + " / ".join(f"{name} ({', '.join(states)})" for name, states in groups.items())
+        + "; comma-separated or repeated",
+    )
+    p.set_defaults(func=status)
+    p = sub.add_parser(
+        "close", help="close a failed or paused task a person has dealt with; it keeps the failure in its events"
+    )
+    p.add_argument("task_id")
+    p.add_argument("--reason", required=True, help="what dealt with it, e.g. merged in another PR")
+    p.set_defaults(func=close)
+    for name, op, text in (
+        (
+            "retry",
+            lambda conn, task_id: ops.retry(conn, task_id, ops.CLI_USER),
+            "run a failed task again from the step that failed; its worktree, branch and earlier runs stay",
+        ),
+        ("pause", ops.pause, "pause a task: a running step finishes, nothing new starts"),
+        ("resume", ops.resume, "resume a paused task"),
+        ("stop", ops.stop, "stop a task for good: kills its running step and removes its worktrees; branches stay"),
+    ):
+        p = sub.add_parser(name, help=text)
+        p.add_argument("task_id")
+        p.set_defaults(func=task_op, op=op)
+    p = sub.add_parser(
+        "claim",
+        help="hand work to your factory on a timer: Linear issues with your cf-* labels, and Slack messages that "
+        "ask for work (as Linear issues), each claimed on Linear first",
+        description="Registers a timer per input (one Linear claim, one Slack claim per channel); the daemon runs "
+        "each when due. Your tag is cf-<handle>, the handle from CFL_DEVELOPER, learn.developer in config.toml, "
+        "your GitHub login, else your git email. With no arguments it lists your tag and the claims.",
+    )
+    p.add_argument("source", nargs="?", choices=inputs.SOURCES, help="what to claim from")
+    p.add_argument("selector", nargs="?", help="linear: extra cf-* labels (comma-separated); slack: a #channel or id")
+    p.add_argument("--timer", type=int, metavar="MINUTES", help="minutes between runs (default: inputs.timer_minutes)")
+    p.add_argument("--kinds", help="slack only: comma-separated alert, bug, task (default: all three)")
+    p.add_argument("--overwrite", action="store_true", help="replace this source's existing claim")
+    p.add_argument("--stop", action="store_true", help="remove the claim")
+    p.add_argument("--dry-run", action="store_true", help="one read-only run: print what it would claim or link")
+    p.add_argument(
+        "--now",
+        action="store_true",
+        help="run this claim on the daemon's next tick, before its timer (safe: nothing is opened twice)",
+    )
+    p.add_argument(
+        "--lookback",
+        type=int,
+        metavar="MINUTES",
+        help="slack only, with --now or --dry-run: read at least this far back (up to 10080), "
+        "e.g. 1440 after a day paused",
+    )
+    p.add_argument("--due", action="store_true", help=argparse.SUPPRESS)
+    p.set_defaults(func=run_claim, claim_parser=p)
+    p = sub.add_parser(
+        "onboard",
+        help="choose the project's repos: where they are and which ones the factory may work on",
+        description="Writes [project] and [repos] in config.toml. Asks in a terminal for what the flags don't give.",
+    )
+    p.add_argument("--root", help="the folder that holds the project's checkouts side by side")
+    p.add_argument("--repo", action="append", help="a repo the factory may work on (owner/name, name or path); repeat it")
+    p.add_argument("--name", help="the project's name")
+    p.add_argument("--about", help="one line on what the project is (helps route tasks to repos)")
+    p.add_argument("--scaffold", action="store_true", help="write a starting FACTORY.md into allowed repos without one")
+    p.add_argument("--yes", action="store_true", help="ask nothing: flags, current settings, else every checkout")
+    p.add_argument("--dry-run", action="store_true", help="print what it would write; write nothing")
+    p.set_defaults(func=run_onboard)
+    p = sub.add_parser("config", help="every setting and where it came from")
+    p.add_argument("--init", action="store_true", help="write a commented config.toml to start from")
+    p.set_defaults(func=show_config)
+    p = sub.add_parser(
+        "learn",
+        help="update a repo's docs/code-factory/ from what you and your tasks know (a docs PR)",
+        description="Writes your own docs/code-factory/<repo>.<you>.md and opens a draft docs PR. "
+        "`knowledge` runs first and once per repo: it reads what your Claude knows about the repo. "
+        "`tasks` reads what you told the factory on your finished tasks. "
+        "Every change is a docs PR a person reviews.",
+    )
+    what = p.add_subparsers(dest="what", required=True)
+    k = what.add_parser(
+        "knowledge", help="from your Claude's memory for the repo, and your CLAUDE.md (once per repo)"
+    )
+    k.add_argument("--again", action="store_true", help="run it again for a repo it already ran for")
+    k.add_argument("repo", help="owner/name, name, or a checkout's path")
+    k.add_argument("--dry-run", action="store_true", help="print the facts it would write; write nothing")
+    t = what.add_parser(
+        "tasks",
+        help="from your finished tasks' answers, plan edits and review disputes",
+    )
+    t.add_argument("--repo", help="only this repo: owner/name, name, or a checkout's path")
+    t.add_argument("--dry-run", action="store_true", help="print the facts it would write; write nothing")
+    p.set_defaults(func=run_learn)
+    sub.add_parser("daemon", help="run the daemon in the foreground").set_defaults(
+        func=lambda _: daemon.serve()
+    )
+    sub.add_parser(
+        "mcp", help="serve the MCP on stdio (claude mcp add --scope user cfl -- cfl mcp)"
+    ).set_defaults(func=lambda _: mcp_server.serve())
+    p = sub.add_parser("run-step", help=argparse.SUPPRESS)
+    p.add_argument("step_id", type=int)
+    p.set_defaults(func=lambda a: runner.run_step(a.step_id))
+    p = sub.add_parser("explain", help=argparse.SUPPRESS)
+    p.add_argument("decision_id", type=int)
+    p.set_defaults(func=lambda a: explain.run(a.decision_id))
+    p = sub.add_parser("notify", help=argparse.SUPPRESS)
+    p.add_argument("decision_id", type=int)
+    p.set_defaults(func=lambda a: notify.run(a.decision_id))
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

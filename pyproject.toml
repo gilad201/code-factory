@@ -1,0 +1,32 @@
+[project]
+name = "cfl"
+version = "0.1.0"
+description = "code-factory local mode: the daemon, its state and the MCP, on a developer's machine"
+requires-python = ">=3.14"
+dependencies = [
+    "psycopg[binary]>=3.2",
+    "pyyaml>=6.0",
+    "mcp>=2.3,<3",
+]
+
+[project.scripts]
+cfl = "cfl.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pyflakes>=4.1.0",
+    "pytest>=9.1.1",
+]
+lint = ["ruff>=0.15.20"]
+
+[tool.ruff]
+preview = true
+line-length = 110
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["pg: needs a running Postgres (cfl up, or CFL_TEST_DSN)"]

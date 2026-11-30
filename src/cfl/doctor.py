@@ -1,0 +1,126 @@
+"""`cfl doctor`: what this machine (and, with --repo, a repo) needs before the factory can work."""
+
+import shutil
+import subprocess
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from cfl import config, db, factory_md, overrides, paths
+
+MIN_FREE_GB = 5
+
+
+@dataclass(frozen=True)
+class Check:
+    name: str
+    ok: bool
+    detail: str
+    required: bool = True
+
+
+Runner = Callable[[str], subprocess.CompletedProcess]
+
+
+def shell(command: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        command, shell=True, cwd=cwd, capture_output=True, text=True, timeout=60, check=False
+    )
+
+
+def machine(
+    run: Runner = shell, home: Path | None = None, repos: dict[str, Path] | None = None
+) -> list[Check]:
+    checks = [
+        _command(run, "docker", "docker info --format '{{.ServerVersion}}'", "start Docker Desktop"),
+        _command(run, "claude", "claude --version", "install Claude Code"),
+        _command(run, "gh auth", "gh auth status", "run: gh auth login"),
+        _command(run, "git", "git --version", "install git"),
+        _command(run, "git-lfs", "git lfs version", "run: brew install git-lfs && git lfs install"),
+        _command(
+            run,
+            "mise",
+            "mise --version",
+            "install mise (brew install mise; https://mise.jdx.dev): repos that pin a toolchain in mise.toml"
+            " run their setup and checks under it",
+        ),
+        _disk(home or paths.home()),
+        _overrides(),
+    ]
+    return checks
+
+
+def state(dsn: str | None = None) -> Check:
+    try:
+        with db.connect(dsn) as conn:
+            conn.execute("SELECT 1 FROM tasks LIMIT 1")
+    except Exception as error:  # noqa: BLE001  (any failure is the answer)
+        return Check("state", False, f"{type(error).__name__}: {error}".splitlines()[0] + " (run: cfl up)")
+    return Check("state", True, paths.dsn() if dsn is None else dsn)
+
+
+def repo(path: Path, run: Callable[[str, Path], subprocess.CompletedProcess] = shell) -> list[Check]:
+    override = factory_md.override_dir(path)
+    try:
+        spec = factory_md.load(path)
+    except factory_md.Invalid as error:
+        where = f"local override {override}/FACTORY.md: " if override else ""
+        return [Check("FACTORY.md", False, f"{where}{error}")]
+    if spec is None:
+        return [
+            Check("FACTORY.md", False, f"none at {factory_md.RELATIVE}: plan only", False)
+        ]
+    from_override = f" (from the local override {override}/FACTORY.md)" if override else ""
+    checks = [Check("FACTORY.md", True, f"modes {sorted(spec.modes)}{from_override}")]
+    if "local" not in spec.modes:
+        checks.append(Check("mode", False, "modes doesn't list local: no PRs from this machine"))
+    for command in spec.requires:
+        result = run(command, path)
+        detail = (result.stderr or result.stdout).strip().splitlines()[-1:] if result.returncode else ["ok"]
+        checks.append(
+            Check(
+                f"requires: {command}",
+                result.returncode == 0,
+                detail[0] if detail else f"exit {result.returncode}",
+            )
+        )
+    return checks
+
+
+def _command(run: Runner, name: str, command: str, fix: str, required: bool = True) -> Check:
+    try:
+        result = run(command)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return Check(name, False, f"{error}; {fix}", required)
+    if result.returncode != 0:
+        return Check(name, False, fix, required)
+    first = (result.stdout or result.stderr).strip().splitlines()
+    return Check(name, True, first[0][:80] if first else "ok", required)
+
+
+def _overrides() -> Check:
+    """The developer's own FACTORY.md overrides, with their resolved paths (from config.toml, not an argument).
+    A warning, not a failure, when one that is on is invalid: every task in that repo would fail."""
+    try:
+        root, rows = overrides.status()
+    except config.Invalid as error:
+        return Check("overrides", False, f"config.toml: {error}", required=False)
+
+    def shown(row: dict) -> str:
+        invalid = f", invalid: {row['error']}" if row["error"] else ""
+        return f"{row['name']} ({row['path']}{invalid})"
+
+    parts = [f"dir {root}"]
+    if not rows:
+        parts.append("none")
+    for label, on in (("on", True), ("off", False)):
+        if found := [shown(row) for row in rows if row["on"] is on]:
+            parts.append(f"{label}: {', '.join(found)}")
+    ok = not any(row["on"] and row["error"] for row in rows)
+    return Check("overrides", ok, "; ".join(parts), required=False)
+
+
+def _disk(home: Path) -> Check:
+    where = home if home.exists() else Path.home()
+    free_gb = shutil.disk_usage(where).free / 1e9
+    return Check("disk", free_gb >= MIN_FREE_GB, f"{free_gb:.0f} GB free (worktrees need {MIN_FREE_GB}+)")
