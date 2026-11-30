@@ -30,8 +30,9 @@ answer a decision on the developer's behalf.
 
 - `task(id)`: one task's pipeline, units, steps, decisions and PRs.
 - `watch(id, lines)`: the log of its running step.
-- `pause(id)` / `resume(id)`, `retry(id)` (a failed task, from the step that failed), `stop(id)` (kills
-  it for good), `close(id, reason)` (a failed or paused task a person already dealt with).
+- `pause(id)` / `resume(id)`, `retry(id)` (a failed task, from the step that failed; failed checks
+  get one more develop round), `stop(id)` (kills it for good), `close(id, reason)` (a failed or paused
+  task a person already dealt with).
 - `costs(period)`: model cost, tokens and runs, by step and model.
 - `config()` / `set_config(key, value)`: settings, e.g. a model per step or a gate turned off. Confirm
   with the developer before changing one.

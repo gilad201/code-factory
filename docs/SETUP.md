@@ -187,7 +187,7 @@ flowchart TD
     post_review -->|"drop"| finish
     post --> finish
     broke["any step that errors"] --> failed
-    failed -->|"retry"| again["the step runs again"]
+    failed -->|"retry"| again["the step runs again; failed checks: one more develop round"]
 ```
 
 Solid arrows are the pipeline. Dotted ones are questions that a claim or any develop round can raise.
@@ -215,7 +215,7 @@ The same from a terminal:
 cfl status                                               # the latest 20 tasks
 cfl status --state failed                                # only failed ones
 cfl status -s open                                       # everything not finished
-cfl retry <id>                                           # a failed task runs again from the step that failed
+cfl retry <id>                                           # runs again from the step that failed (failed checks: develop again)
 cfl pause <id>                                           # a running step finishes; nothing new starts
 cfl resume <id>                                          # a paused task goes on
 cfl stop <id>                                            # ends it for good: kills its running step

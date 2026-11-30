@@ -367,7 +367,7 @@ def test_a_step_lost_to_a_daemon_restart_reruns_once(conn, handlers):
     assert state(conn, task_id) == ("done", None)
 
 
-def test_a_failed_task_retried_reruns_the_failed_checks_and_finishes(conn, handlers):
+def test_a_failed_task_retried_after_failed_checks_gets_one_more_develop_round_and_finishes(conn, handlers):
     handlers["classify"] = unit_for("acme/actions")
     handlers["develop"] = lambda ctx: steps.Result({"changed": True})
     handlers["review"] = lambda ctx: steps.Result({"verdict": "approve"})
@@ -383,7 +383,8 @@ def test_a_failed_task_retried_reruns_the_failed_checks_and_finishes(conn, handl
     ticks(conn, run, 20)
     assert state(conn, task_id) == ("done", None)
     count = "SELECT count(*) FROM steps WHERE task_id = %s AND step = %s AND state = %s"
-    assert conn.execute(count, (task_id, "develop", "finished")).fetchone() == (2,), "not run a third time"
+    assert conn.execute(count, (task_id, "develop", "finished")).fetchone() == (3,), "one more round to fix it"
+    assert conn.execute(count, (task_id, "review", "finished")).fetchone() == (3,), "and its review"
     assert conn.execute(count, (task_id, "checks", "finished")).fetchone() == (3,), "two failed, one passed"
     retried = conn.execute("SELECT data FROM events WHERE task_id = %s AND kind = 'task_retried'", (task_id,))
     assert [r[0]["by"] for r in retried] == ["cli-user"]

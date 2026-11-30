@@ -100,7 +100,8 @@ def build() -> MCPServer:
 
     @server.tool()
     def retry(task_id: str) -> dict[str, Any]:
-        """Re-run a failed task from the step that failed, keeping its worktree, branch and earlier runs.
+        """Re-run a failed task from the step that failed, keeping its worktree, branch and earlier runs. Failed
+        checks or a merge conflict on the last round get one more develop round instead (then review, checks).
         Refused for a task that isn't failed. When the task's stored pipeline differs from today's default
         for its kind (for example, it was created before a step existed), the reply says so in
         pipeline_note and lists the missing steps. Only on the developer's request."""

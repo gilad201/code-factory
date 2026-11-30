@@ -426,7 +426,10 @@ def main(argv: list[str] | None = None) -> int:
         (
             "retry",
             lambda conn, task_id: ops.retry(conn, task_id, ops.CLI_USER),
-            "run a failed task again from the step that failed; its worktree, branch and earlier runs stay",
+            (
+                "run a failed task again from the step that failed (failed checks: one more develop round);"
+                " its worktree, branch and earlier runs stay"
+            ),
         ),
         ("pause", ops.pause, "pause a task: a running step finishes, nothing new starts"),
         ("resume", ops.resume, "resume a paused task"),

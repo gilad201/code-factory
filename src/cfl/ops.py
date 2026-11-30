@@ -678,7 +678,8 @@ def retry(conn: psycopg.Connection, task_id: str, who: str = CLI_USER) -> dict:
         "task_id": task_id,
         "state": "ready",
         "retried_by": who,
-        "note": "reruns from the step that failed on the next tick; its worktree, branch and earlier runs stay",
+        "note": "reruns from the step that failed on the next tick (failed checks or a merge conflict on the last"
+        " round: one more develop round instead); its worktree, branch and earlier runs stay",
     }
     if rebuilds:
         reply["rebuilds"] = rebuilds

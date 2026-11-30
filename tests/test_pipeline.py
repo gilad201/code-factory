@@ -166,29 +166,48 @@ def test_a_retried_failed_step_runs_again_and_a_new_failure_fails_the_task():
     ]
 
 
-def test_a_retry_after_checks_failed_on_the_last_round_reruns_checks_in_that_round():
+def test_a_retry_after_checks_failed_on_the_last_round_gives_develop_one_more_round():
     pipeline = ("develop", "review", "checks", "pr")
     lint = {"passed": False, "failures": ["lint failed"]}
+    approve = {"verdict": "approve"}
     runs = [
         done("classify"),
         done("develop", 1),
-        done("review", 1, output={"verdict": "approve"}),
+        done("review", 1, output=approve),
         done("checks", 1, output=lint),
         done("develop", 1, 2),
-        done("review", 1, 2, output={"verdict": "approve"}),
+        done("review", 1, 2, output=approve),
     ]
     last = done("checks", 1, 2, output=lint)
     runs.append(last)
     assert next_step(snap(pipeline, units=[A], runs=runs)) == [Fail("checks failed after 2 rounds: lint failed")]
-    assert next_step(retried(runs, pipeline, [A])) == [Start("checks", 1, 2)]
-    runs.append(done("checks", 1, 2))
-    assert next_step(Snapshot(Task("t-1", "ready", pipeline, retried_after=last.id), (A,), tuple(runs))) == [
-        Start("pr", 1, 2)
-    ]
-    failing = [*runs[:-1], done("checks", 1, 2, output=lint)]
+
+    def after():
+        return next_step(Snapshot(Task("t-1", "ready", pipeline, retried_after=last.id), (A,), tuple(runs)))
+
+    assert after() == [Start("develop", 1, 3)], "not checks again on the same code"
+    runs.append(done("develop", 1, 3))
+    assert after() == [Start("review", 1, 3)]
+    runs.append(done("review", 1, 3, output=approve))
+    assert after() == [Start("checks", 1, 3)]
+    runs.append(done("checks", 1, 3))
+    assert after() == [Start("pr", 1, 3)]
+    failing = [*runs[:-1], done("checks", 1, 3, output=lint)]
     assert next_step(Snapshot(Task("t-1", "ready", pipeline, retried_after=last.id), (A,), tuple(failing))) == [
-        Fail("checks failed after 2 rounds: lint failed")
-    ], "a failure after the retry fails as before"
+        Fail("checks failed after 3 rounds: lint failed")
+    ], "a failure after the retry fails as before, and a new retry gives one more round"
+
+
+def test_retried_checks_reruns_from_before_this_fix_still_give_develop_a_round():
+    """A task retried several times under the old rule has several failed checks runs in its last round."""
+    pipeline = ("develop", "review", "checks", "pr")
+    lint = {"passed": False, "failures": ["lint failed"]}
+    runs = [done("classify"), done("develop", 1), done("review", 1, output={"verdict": "approve"})]
+    runs += [done("checks", 1, output=lint), done("checks", 1, output=lint)]
+    last = done("checks", 1, output=lint)
+    runs.append(last)
+    task = Task("t-1", "ready", pipeline, retried_after=last.id)
+    assert next_step(Snapshot(task, (A,), tuple(runs), settings=Settings(cycles=1))) == [Start("develop", 1, 2)]
 
 
 def test_a_retry_after_a_second_conflict_gives_develop_one_more_round():
