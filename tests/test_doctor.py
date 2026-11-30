@@ -63,7 +63,11 @@ def test_doctor_lists_overrides_with_their_paths_and_says_when_factory_md_comes_
     checks = {c.name: c for c in doctor.machine(lambda cmd: done(0, "v1"), tmp_path, repos={})}
     check = checks["overrides"]
     assert check.ok and not check.required
-    assert f"dir {root}" in check.detail and f"on: core ({root / 'core'}" in check.detail and "off: web" in check.detail
+    assert (
+        f"dir {root}" in check.detail
+        and f"on: core ({root / 'core'}" in check.detail
+        and "off: web" in check.detail
+    )
 
     write_config(f'[overrides]\ndir = "{tmp_path}/elsewhere"\n')
     detail = {c.name: c for c in doctor.machine(lambda cmd: done(0), tmp_path, repos={})}["overrides"].detail
@@ -85,3 +89,37 @@ def test_a_cloud_only_repo_fails_locally(tmp_path):
     )
     checks = doctor.repo(tmp_path, lambda c, cwd: done(0))
     assert any(c.name == "mode" and not c.ok for c in checks)
+
+
+def test_git_lfs_and_mise_only_warn_when_missing(tmp_path):
+    checks = {
+        c.name: c
+        for c in doctor.machine(
+            lambda cmd: done(1) if ("lfs" in cmd or "mise" in cmd) else done(0, "v1"), tmp_path
+        )
+    }
+    for name in ("git-lfs", "mise"):
+        assert not checks[name].ok and checks[name].required is False, name
+    assert checks["docker"].required is True
+
+
+def test_a_checkout_behind_origin_main_reports_the_factory_md_there(tmp_path):
+    def git(*args, cwd=tmp_path / "repo"):
+        subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True)
+
+    origin = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+    subprocess.run(
+        ["git", "clone", "-q", str(origin), str(tmp_path / "repo")], check=True, capture_output=True
+    )
+    other = tmp_path / "other"
+    subprocess.run(["git", "clone", "-q", str(origin), str(other)], check=True, capture_output=True)
+    (other / "docs/code-factory").mkdir(parents=True)
+    (other / "docs/code-factory/FACTORY.md").write_text(FACTORY.replace("  - missing-tool\n", ""))
+    git("add", ".", cwd=other)
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x", cwd=other)
+    git("push", "-q", "origin", "HEAD:main", cwd=other)
+    git("fetch", "-q", "origin")
+
+    checks = doctor.repo(tmp_path / "repo", lambda command, cwd: done(0))
+    assert checks[0].ok and "on origin/main; not in your checkout yet" in checks[0].detail

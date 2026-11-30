@@ -36,13 +36,19 @@ def machine(
         _command(run, "claude", "claude --version", "install Claude Code"),
         _command(run, "gh auth", "gh auth status", "run: gh auth login"),
         _command(run, "git", "git --version", "install git"),
-        _command(run, "git-lfs", "git lfs version", "run: brew install git-lfs && git lfs install"),
+        _command(
+            run,
+            "git-lfs",
+            "git lfs version",
+            "only for repos that use Git LFS: brew install git-lfs && git lfs install",
+            required=False,
+        ),
         _command(
             run,
             "mise",
             "mise --version",
-            "install mise (brew install mise; https://mise.jdx.dev): repos that pin a toolchain in mise.toml"
-            " run their setup and checks under it",
+            "only for repos that pin a toolchain in mise.toml: brew install mise (https://mise.jdx.dev)",
+            required=False,
         ),
         _disk(home or paths.home()),
         _overrides(),
@@ -66,11 +72,16 @@ def repo(path: Path, run: Callable[[str, Path], subprocess.CompletedProcess] = s
     except factory_md.Invalid as error:
         where = f"local override {override}/FACTORY.md: " if override else ""
         return [Check("FACTORY.md", False, f"{where}{error}")]
+    behind = ""
     if spec is None:
-        return [
-            Check("FACTORY.md", False, f"none at {factory_md.RELATIVE}: plan only", False)
-        ]
-    from_override = f" (from the local override {override}/FACTORY.md)" if override else ""
+        try:
+            spec = factory_md.load_published(path, fetch=False)  # what a task's worktree is cut from
+        except factory_md.Invalid as error:
+            return [Check("FACTORY.md", False, f"on origin/main: {error}")]
+        if spec is None:
+            return [Check("FACTORY.md", False, f"none at {factory_md.RELATIVE}: plan only", False)]
+        behind = " (on origin/main; not in your checkout yet: git pull)"
+    from_override = f" (from the local override {override}/FACTORY.md)" if override else behind
     checks = [Check("FACTORY.md", True, f"modes {sorted(spec.modes)}{from_override}")]
     if "local" not in spec.modes:
         checks.append(Check("mode", False, "modes doesn't list local: no PRs from this machine"))
