@@ -179,15 +179,28 @@ def write_settings(
 
 
 def factory_md_state(repo_dir: Path) -> str:
+    """What the factory will follow: the FACTORY.md on origin/main as of the last fetch (a task's worktree is
+    cut from a fresh fetch of it), and whether the checkout has one that isn't there yet."""
     try:
-        spec = factory_md.load(repo_dir)
+        published = factory_md.load_published(repo_dir, fetch=False)  # as of the last fetch: no network here
     except factory_md.Invalid as error:
-        return f"FACTORY.md invalid: {error}"
-    return "FACTORY.md ok" if spec is not None else "no FACTORY.md: plan only, never a PR"
+        return f"FACTORY.md on origin/main is invalid: {error}"
+    if published is not None:
+        return "FACTORY.md ok (origin/main)"
+    if (repo_dir / factory_md.RELATIVE).is_file():
+        return "FACTORY.md in your checkout but not on origin/main yet: plan only until it is merged"
+    return "no FACTORY.md: plan only, never a PR"
 
 
-def choose(found: dict[str, Path], wanted: list[str] | None, ask: Callable[[str], str] | None) -> list[str]:
-    """The repos to allow: the ones named (owner/name, name or path), else the person's pick, else all."""
+def choose(
+    found: dict[str, Path],
+    wanted: list[str] | None,
+    ask: Callable[[str], str] | None,
+    current: list[str] | None = None,
+) -> list[str]:
+    """The repos to allow: the ones named (owner/name, name or path), else the person's pick, else the
+    current repos.allow (those still checked out), else every checkout."""
+    kept = sorted(r for r in current or [] if r in found)
     if wanted:
         chosen = []
         for text in wanted:
@@ -197,13 +210,17 @@ def choose(found: dict[str, Path], wanted: list[str] | None, ask: Callable[[str]
             chosen.append(repo)
         return sorted(set(chosen))
     if ask is None:
-        return sorted(found)
+        return kept or sorted(found)
     names = sorted(found)
     for i, repo in enumerate(names, 1):
-        print(f"  {i:>2}. {repo}  ({found[repo]})")
-    picked = ask("Which repos may the factory work on? Numbers, comma-separated, or 'all' [all]: ").strip()
-    if picked.lower() in ("", "all"):
+        mark = "*" if repo in kept else " "
+        print(f" {mark}{i:>2}. {repo}  ({found[repo]})")
+    default = "the * ones" if kept else "all"
+    picked = ask(f"Which repos may the factory work on? Numbers, comma-separated, or 'all' [{default}]: ").strip()
+    if picked.lower() == "all" or (not picked and not kept):
         return names
+    if not picked:
+        return kept
     try:
         return sorted({names[int(part) - 1] for part in picked.replace(" ", "").split(",") if part})
     except (ValueError, IndexError):
@@ -239,7 +256,7 @@ def run(
     if not found:
         raise Refused(f"no git checkouts directly under {root_path}: clone the project's repos there first")
     out(f"Checkouts under {root_path}:")
-    allow = choose(found, repos, ask)
+    allow = choose(found, repos, ask, list(config.get("repos.allow") or []))
     name = value(name, "project.name", "Project name")
     about = value(about, "project.about", "One line on what the project is")
     guide = guide if guide is not None else str(current["project.guide"] or "")

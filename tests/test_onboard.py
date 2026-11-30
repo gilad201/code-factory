@@ -58,6 +58,30 @@ def test_with_no_repo_named_and_nobody_to_ask_every_checkout_is_allowed(root):
     assert written()["repos"]["allow"] == ["acme/api", "acme/web", "someone-else/unrelated"]
 
 
+def test_running_again_without_repos_keeps_the_allowed_ones(root):
+    onboard.run(str(root), "Acme", "", ["api"], False, False, out=quiet)
+    onboard.run(str(root), "Acme", "", None, False, False, out=quiet)
+    assert written()["repos"]["allow"] == ["acme/api"], "not every checkout under the root"
+    answers = iter(["", "", "", ""])  # root, repos, name, about: every default
+    onboard.run(None, None, None, None, False, False, ask=lambda _: next(answers), out=quiet)
+    assert written()["repos"]["allow"] == ["acme/api"]
+
+
+def test_factory_md_state_is_what_origin_main_has(root, tmp_path):
+    origin = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+    api = root / "api"
+    for args in (["remote", "set-url", "origin", str(origin)], ["checkout", "-q", "-b", "main"]):
+        subprocess.run(["git", "-C", str(api), *args], check=True)
+    (api / "docs/code-factory").mkdir(parents=True)
+    (api / "docs/code-factory/FACTORY.md").write_text(onboard.scaffold(api))
+    assert "not on origin/main yet" in onboard.factory_md_state(api)
+    for args in (["add", "."], ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "x"], ["push", "-q", "origin", "main"]):
+        subprocess.run(["git", "-C", str(api), *args], check=True)
+    assert onboard.factory_md_state(api) == "FACTORY.md ok (origin/main)"
+    assert onboard.factory_md_state(root / "web") == "no FACTORY.md: plan only, never a PR"
+
+
 def test_an_interactive_pick_by_number(root):
     answers = iter(["", "2", "Acme", "billing"])  # root (current), repos, name, about
     config.file_path().parent.mkdir(parents=True, exist_ok=True)
@@ -90,7 +114,7 @@ def test_scaffold_writes_a_valid_factory_md_only_where_there_is_none(root):
     (root / "web/docs/code-factory").mkdir(parents=True)
     (root / "web/docs/code-factory/FACTORY.md").write_text("kept")
     onboard.run(str(root), "Acme", "", ["api", "web"], True, False, out=quiet)
-    spec = factory_md.load(root / "api")
+    spec = factory_md.load(root / "api")  # written into the checkout; origin/main gets it by PR
     assert spec.checks["test"] == "uv run pytest -q" and "{path}" in spec.test_one
     assert (root / "web/docs/code-factory/FACTORY.md").read_text() == "kept"
 
