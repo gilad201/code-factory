@@ -891,7 +891,7 @@ def input_claims(conn: psycopg.Connection) -> dict:
         lookbacks = [r["lookback_minutes"] for r in asked if r.get("lookback_minutes")]
         fired_data = fired["data"] if fired else {}
         labels = None
-        if claim["source"] == "linear":  # the set inputs.linear_sync searches
+        if claim["source"] in ("linear", "github"):  # the set the sync searches: its labels and the claimant's
             labels = sorted(set(filter(None, selector.split(","))) | {claim["claimant"]})
         claims.append({
             "key": name,

@@ -678,8 +678,8 @@ def claims_section(claims: list[dict] | None, csrf: str | None = None, paused: b
     token a claim that has no request pending has a Run now button."""
     if not claims:
         empty = (
-            '<p class="empty">📭 No claims: every input is off. Register one with cfl claim linear or '
-            "cfl claim slack '#channel'.</p>"
+            '<p class="empty">📭 No claims: every input is off. Register one with cfl claim linear, '
+            "cfl claim github or cfl claim slack '#channel'.</p>"
         )
         return section("claims", "📥", "Claims", empty)
     rows = []
@@ -697,7 +697,7 @@ def claims_section(claims: list[dict] | None, csrf: str | None = None, paused: b
         rows.append(
             [
                 esc(c.get("source")),
-                esc(", ".join(c.get("labels") or []) if c.get("source") == "linear" else c.get("selector")),
+                esc(", ".join(c.get("labels") or []) if c.get("source") in ("linear", "github") else c.get("selector")),
                 esc(", ".join(c.get("kinds") or []) or "all"),
                 f"every {esc(c.get('minutes'))} min",
                 esc(c.get("claimant")),

@@ -297,13 +297,20 @@ into your tasks. Every input is off until you claim it.
 cfl claim                                                # your tag and your claims
 cfl claim linear --dry-run                               # what it would claim now; writes nothing
 cfl claim linear cf-backend                              # issues with your tag or cf-backend
+cfl claim github factory                                 # GitHub issues labelled factory or your tag
 cfl claim slack '#bugs' --kinds bug,task --timer 5       # new requests in a channel
 cfl claim slack '#bugs' --stop                           # remove it
 ```
 
 Your tag is `cf-<name>`: `CFL_DEVELOPER`, else `learn.developer`, else your GitHub login. Put it on a
-Linear issue to hand that issue to your factory. The earliest claim comment on an issue wins, so two
-developers' factories never take the same issue.
+Linear or GitHub issue to hand that issue to your factory. The earliest claim comment on an issue wins, so
+two developers' factories never take the same issue.
+
+GitHub issues go through your `gh` login only, with no model and no cost. The claim watches open issues in
+`repos.allow` with one of its labels or your tag. An issue assigned to someone else, or claimed by
+another tag, is left alone. A claimed issue is assigned to you, becomes a task in its repo (`bug` and
+`enhancement` labels set the kind), and its PR says `Fixes owner/repo#N`, so merging the PR closes the
+issue. Create the label once per repo: `gh label create cf-<name> -R owner/repo`.
 
 ## Safety, in short
 

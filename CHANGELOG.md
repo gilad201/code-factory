@@ -15,6 +15,9 @@ All notable changes to this project are documented here. The format follows
   OpenAI's Codex CLI; a bare name is still Claude. For a backend without per-path rules, develop puts back
   and refuses changes to forbidden, operator and `.claude/` paths at commit. `cfl doctor` checks each named
   backend's CLI. See docs/agents.md.
+- GitHub Issues as an input: `cfl claim github [LABELS]` turns labelled open issues in the allowed repos into
+  tasks through `gh` alone (no model). The earliest `cfl claim` comment owns an issue, a claimed issue is
+  assigned to you, and its PR says `Fixes owner/repo#N`.
 - Postgres without Docker: `cfl up` runs the machine's own Postgres binaries in `~/.code-factory/pg/`
   when it finds them (`state.postgres`). Docker stays an option, and existing installs stay on it.
 

@@ -5,8 +5,8 @@
 ![Python 3.14](https://img.shields.io/badge/python-3.14-blue.svg)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
 
-A local code factory for one software project. It takes a task (a sentence, a Linear issue, a PR to
-review), plans it, writes the code, reviews it, runs the repo's own checks and opens a draft PR. It
+A local code factory for one software project. It takes a task (a sentence, a GitHub or Linear issue, a
+PR to review), plans it, writes the code, reviews it, runs the repo's own checks and opens a draft PR. It
 runs on your machine under your own Claude Code and `gh` logins, and it stops and asks you wherever a
 person should decide. It never merges.
 
@@ -78,7 +78,7 @@ The dashboard is at http://127.0.0.1:7600.
 | Start / stop / restart | `cfl up` · `cfl down` · `cfl restart` (waits for running steps, then down and up) |
 | Check the machine, a repo | `cfl doctor` · `cfl doctor --repo PATH` |
 | Tasks | `cfl add "text" [--pipeline plan,develop]` · `cfl status [-s open]` · `cfl retry ID` · `cfl accept ID --reason TEXT` · `cfl pause ID` · `cfl resume ID` · `cfl stop ID` · `cfl close ID --reason TEXT` |
-| Work that comes to you | `cfl claim` · `cfl claim linear [LABELS]` · `cfl claim slack CHANNEL [--kinds bug,task]` |
+| Work that comes to you | `cfl claim` · `cfl claim github [LABELS]` · `cfl claim linear [LABELS]` · `cfl claim slack CHANNEL [--kinds bug,task]` |
 | Teach it | `cfl learn knowledge REPO` · `cfl learn tasks [--repo R]` |
 | Settings | `cfl config` · `cfl config --init` (`~/.code-factory/config.toml`) |
 | Your own FACTORY.md for a repo | `cfl override [on\|off\|status] [REPO]` |
