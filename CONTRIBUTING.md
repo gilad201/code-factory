@@ -11,12 +11,13 @@ Thanks for helping. Bug reports, FACTORY.md examples for new stacks, docs fixes 
 
 ## Development setup
 
-You need [uv](https://docs.astral.sh/uv/), Docker (for Postgres) and git. Python 3.14 is installed
+You need [uv](https://docs.astral.sh/uv/), git, and Postgres server binaries (`brew install postgresql@17`,
+`apt install postgresql`) or Docker. Python 3.14 is installed
 by uv.
 
 ```sh
 uv sync
-cfl up            # or: docker compose -f src/cfl/compose.yaml up -d --wait
+cfl up            # starts Postgres (local binaries or Docker) and the daemon
 uv run pytest -q  # tests marked `pg` need Postgres: `cfl up`, or set CFL_TEST_DSN
 uv run --group lint ruff check .
 ```

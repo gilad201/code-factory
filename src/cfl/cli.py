@@ -23,6 +23,7 @@ from cfl import (
     ops,
     overrides,
     paths,
+    pg,
     restart,
     runner,
     store,
@@ -30,23 +31,20 @@ from cfl import (
 )
 
 
-def compose(*args: str) -> list[str]:
-    return ["docker", "compose", "-f", str(paths.COMPOSE), *args]
-
-
 def pidfile() -> Path:
     return paths.home() / "daemon.pid"
 
 
 def up(_: argparse.Namespace) -> int:
-    paths.home().mkdir(parents=True, exist_ok=True)
-    if subprocess.run(compose("up", "-d", "--wait"), check=False).returncode != 0:
-        print("cfl: Postgres didn't start (is Docker running? cfl doctor)", file=sys.stderr)
+    try:
+        choice = pg.start()
+    except pg.Failed as error:
+        print(f"cfl: {error}", file=sys.stderr)
         return 1
     with db.connect() as conn:
         db.apply_schema(conn)
-        db.event(conn, "cfl_up")
-    print(f"cfl: state ready at {paths.dsn()}")
+        db.event(conn, "cfl_up", postgres=choice.provider)
+    print(f"cfl: state ready at {paths.dsn()} (Postgres: {choice.provider}, {choice.why})")
     if _daemon_pid() is None:
         with (paths.home() / "daemon.log").open("ab") as log:
             child = subprocess.Popen(
@@ -67,7 +65,7 @@ def down(_: argparse.Namespace) -> int:
         os.kill(pid, signal.SIGTERM)
         pidfile().unlink(missing_ok=True)
         print(f"cfl: daemon stopped (pid {pid}); running steps are marked lost on the next start")
-    return subprocess.run(compose("down"), check=False).returncode
+    return pg.stop()
 
 
 def run_restart(args: argparse.Namespace) -> int:

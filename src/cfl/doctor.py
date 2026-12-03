@@ -33,7 +33,7 @@ def machine(
     run: Runner = shell, home: Path | None = None, repos: dict[str, Path] | None = None
 ) -> list[Check]:
     checks = [
-        _command(run, "docker", "docker info --format '{{.ServerVersion}}'", "start Docker Desktop"),
+        *_postgres(run),
         _command(run, "claude", "claude --version", "install Claude Code"),
         _command(run, "gh auth", "gh auth status", "run: gh auth login"),
         _command(run, "git", "git --version", "install git"),
@@ -56,6 +56,26 @@ def machine(
         _overrides(),
     ]
     return checks
+
+
+def _postgres(run: Runner) -> list[Check]:
+    """Where the state runs (pg.choose), and what that needs: Docker only for the docker provider."""
+    from cfl import pg
+
+    try:
+        choice = pg.choose()
+    except config.Invalid as error:
+        return [Check("postgres", False, f"config.toml: {error}")]
+    if choice.provider == "docker":
+        return [
+            Check("postgres", True, f"docker ({choice.why})"),
+            _command(run, "docker", "docker info --format '{{.ServerVersion}}'", "start Docker Desktop"),
+        ]
+    if choice.provider == "local":
+        if choice.bin_dir is None:
+            return [Check("postgres", False, "local, but no binaries: brew install postgresql@17 (or apt install postgresql), or CFL_PG_BIN")]
+        return [Check("postgres", True, f"local, {choice.bin_dir} ({choice.why})")]
+    return [Check("postgres", True, f"external ({choice.why})")]
 
 
 INSTALL = {"codex": "install the Codex CLI and log in (codex login)"}

@@ -15,6 +15,8 @@ All notable changes to this project are documented here. The format follows
   OpenAI's Codex CLI; a bare name is still Claude. For a backend without per-path rules, develop puts back
   and refuses changes to forbidden, operator and `.claude/` paths at commit. `cfl doctor` checks each named
   backend's CLI. See docs/agents.md.
+- Postgres without Docker: `cfl up` runs the machine's own Postgres binaries in `~/.code-factory/pg/`
+  when it finds them (`state.postgres`). Docker stays an option, and existing installs stay on it.
 
 ### Changed
 

@@ -12,7 +12,9 @@ Commands and settings in one table: [README.md](../README.md). The FACTORY.md fo
 
 - `claude`, logged in.
 - `gh`, logged in (`gh auth login`).
-- `uv`, Python 3.14 (uv installs it), and Docker.
+- `uv`, Python 3.14 (uv installs it).
+- Postgres server binaries (`brew install postgresql@17`, or `apt install postgresql`), or Docker.
+  cfl runs its own server either way: nothing to configure.
 - Your project's repos checked out side by side in one folder, for example `~/code/myproject/`.
 - `mise` (optional): repos that pin a toolchain in `mise.toml` run their setup and checks under it.
 
@@ -88,10 +90,22 @@ file and merge it through a PR, like any change.
 ## 3. Start it
 
 ```sh
-cfl up                                                   # Postgres in docker + the daemon + the dashboard
+cfl up                                                   # Postgres + the daemon + the dashboard
 ```
 
-State is Postgres 18 in Docker on `127.0.0.1:7601`. The dashboard is at http://127.0.0.1:7600: every
+State is Postgres on `127.0.0.1:7601`. Where it runs is chosen on the first `cfl up` and kept:
+
+- **local**: your machine's Postgres binaries, found on PATH, in Homebrew's `postgresql@N` or Debian's
+  `/usr/lib/postgresql/N/bin` (or `CFL_PG_BIN`). cfl keeps its own server and data in
+  `~/.code-factory/pg/`, listening on 127.0.0.1 only. No Docker.
+- **docker**: the container in `src/cfl/compose.yaml`, when no binaries are found. An install from
+  before local Postgres stays here, where its data is.
+- **external**: set `CFL_DSN` to use a Postgres you run yourself.
+
+`state.postgres = "local"` or `"docker"` in config.toml picks one explicitly. Switching an existing
+install moves no data: the other provider starts empty. `cfl doctor` shows which one is in use.
+
+The dashboard is at http://127.0.0.1:7600: every
 task, its steps, its costs, and the decisions waiting for you, which you can answer there. The
 daemon's log is `~/.code-factory/daemon.log`. `cfl down` stops it and keeps the data.
 
@@ -113,7 +127,7 @@ Then just ask, for example "send this ticket to the factory" or "what's waiting 
 ## 5. Check the machine and each repo
 
 ```sh
-cfl doctor                                               # claude, gh, docker, git, mise, disk, overrides
+cfl doctor                                               # postgres, claude, gh, git, mise, disk, overrides
 cfl doctor --repo ~/code/myproject/api                   # that repo's FACTORY.md, and its `requires`
 ```
 
