@@ -10,6 +10,13 @@ review), plans it, writes the code, reviews it, runs the repo's own checks and o
 runs on your machine under your own Claude Code and `gh` logins, and it stops and asks you wherever a
 person should decide. It never merges.
 
+![code-factory taking a bug fix and a feature on the factory-demo repo, at once, to two pull requests](docs/demo.gif)
+
+*Two tasks on [factory-demo](https://github.com/gilad201/factory-demo), a bug fix and a feature, run at
+once and come back as two PRs ([fix](https://github.com/gilad201/factory-demo/pull/3),
+[feature](https://github.com/gilad201/factory-demo/pull/4)). The few minutes of work in between are cut.
+Recorded with [VHS](https://github.com/charmbracelet/vhs) from [docs/demo.tape](docs/demo.tape).*
+
 ```
 task → classify → plan → (you approve) → develop ⇄ review → checks → draft PR → ready → (you merge) → learn
 ```
@@ -20,7 +27,9 @@ task → classify → plan → (you approve) → develop ⇄ review → checks �
   automatic, with a dashboard and an MCP so your own Claude can operate it for you.
 - **It learns.** What you tell it on tasks becomes reviewed docs in the repo, read by every later run.
 
-**Start here: [docs/SETUP.md](docs/SETUP.md)**, the walkthrough from install to your first PR.
+**Start here: [docs/SETUP.md](docs/SETUP.md)**, the walkthrough from install to your first PR. To try it
+on something safe first, fork [factory-demo](https://github.com/gilad201/factory-demo): a small repo
+with a real bug and a missing feature, and a FACTORY.md ready to go.
 
 ## Why code-factory
 
