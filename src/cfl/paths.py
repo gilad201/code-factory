@@ -39,11 +39,14 @@ def repos_root() -> Path:
     return Path(str(config.get("repos.root"))).expanduser()
 
 
-def project_guide() -> Path:
-    """The project-level guide: `project.guide` when set (e.g. a file inside one of the repos), else
-    `<repos.root>/CLAUDE.md`. Classify reads it as routing notes; every run gets it as the parent CLAUDE.md."""
-    from cfl import config
+def project_guide(repo: str | None = None) -> Path:
+    """The project-level guide of the repo's project (projects.py), else of the [project] table: its `guide`
+    when set (e.g. a file inside one of the repos), else `<root>/CLAUDE.md`. Classify reads it as routing
+    notes; every run gets it as the parent CLAUDE.md."""
+    from cfl import config, projects
 
+    if repo is not None and (project := projects.of_repo(repo)) is not None:
+        return project.guide
     if explicit := str(config.get("project.guide") or ""):
         return Path(explicit).expanduser()
     return repos_root() / "CLAUDE.md"
@@ -79,10 +82,13 @@ def all_checkouts(root: Path | None = None) -> dict[str, Path]:
 
 
 def known_repos(root: Path | None = None) -> dict[str, Path]:
-    """owner/name -> checkout for the repos the factory works on: every checkout under the root that is in
-    `repos.allow` (set by `cfl onboard`), or every checkout when the list is empty."""
-    from cfl import config
+    """owner/name -> checkout for the repos the factory works on, across every project (projects.py): the
+    checkouts under each project's root in its allow list (every one when the list is empty). With `root`,
+    only the checkouts under that folder, filtered by `repos.allow`."""
+    from cfl import config, projects
 
+    if root is None:
+        return projects.known_repos()
     found = all_checkouts(root)
     allow = set(config.get("repos.allow") or [])
     return {repo: path for repo, path in found.items() if not allow or repo in allow}

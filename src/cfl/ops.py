@@ -12,7 +12,7 @@ from pathlib import Path
 import psycopg
 from psycopg.rows import dict_row
 
-from cfl import config, db, pipelines, store, workspace
+from cfl import config, db, pipelines, projects, store, workspace
 from cfl.pipeline import DEFAULT_PIPELINES
 from cfl.runner import Runner, inputs_log_dir, side_log
 
@@ -49,7 +49,7 @@ MODEL_RUNS = (
 )
 TASK_COLUMNS = (
     "t.id, t.title, t.state, t.reason, t.kind, t.repos, t.created_at, t.updated_at,"
-    " t.linear_issue_id, t.linear_issue_url,"
+    " t.linear_issue_id, t.linear_issue_url, t.project,"
     " extract(epoch FROM now() - t.created_at)::int AS age_seconds,"
     " (SELECT step FROM steps s WHERE s.task_id = t.id AND s.state = 'running' AND s.step <> 'linear'"
     " LIMIT 1) AS running_step,"
@@ -113,7 +113,14 @@ def add_tasks(conn: psycopg.Connection, items: list[dict]) -> dict:
         if unknown := (set(skip) | set(only)) - (names := pipelines.step_names()):
             raise Refused(f"unknown step(s) {sorted(unknown)}; steps are {sorted(names)}")
         repos = list(item.get("repos") or repos)
+        project = item.get("project")
+        if project is not None:
+            try:
+                project = projects.get(project).id
+            except config.Invalid as error:
+                raise Refused(str(error)) from None
         fields = {
+            "project": project,
             "source_ref": ref,
             "kind": kind,
             "repos": repos,

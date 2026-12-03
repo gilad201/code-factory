@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import psycopg
 from psycopg.rows import dict_row
 
-from cfl import config, db, pipelines
+from cfl import config, db, pipelines, projects
 from cfl.pipeline import RECHECK_STATES, Decision, Run, Settings, Snapshot, Task, Unit
 
 if TYPE_CHECKING:
@@ -130,7 +130,7 @@ def add_github_task(
     with conn.transaction():
         task_id = add_task(
             conn, title[:120] or ref, source="github", body=text, source_ref=ref, kind=kind,
-            repos=[repo], skip=[], pipeline=[], linear=False,
+            repos=[repo], skip=[], pipeline=[], linear=False, project=project.id if (project := projects.of_repo(repo)) else None,
         )
         db.event(conn, "input_added", task_id=task_id, input="github", ref=ref, claim=claim)
     return task_id

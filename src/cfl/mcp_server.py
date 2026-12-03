@@ -30,7 +30,7 @@ def build() -> MCPServer:
     @server.tool()
     def add_tasks(items: list[dict[str, Any]]) -> dict[str, Any]:
         """Add one or many tasks. Each item: {text (a sentence, a Linear id/URL, a GitHub PR URL, or an
-        alert's Slack link), kind? (pr-review only with a PR URL as the text), repos? (owner/name), skip? / only? (step names),
+        alert's Slack link), kind? (pr-review only with a PR URL as the text), repos? (owner/name), project? (an id: which project it is for; classify picks one otherwise), skip? / only? (step names),
         linear? (false: no Linear issue or sync for this task)}. A Linear id/URL becomes a task with the
         ticket's text. A GitHub PR URL is the work only when it is the whole text, the text asks to
         review it ('review <url>'), or it says follow-up to / build on <url>; anywhere else it is a

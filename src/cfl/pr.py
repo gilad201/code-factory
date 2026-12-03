@@ -14,7 +14,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from cfl import agents, config, db, develop, factory_md, github_issues, wording, workspace
+from cfl import agents, db, develop, factory_md, github_issues, projects, wording, workspace
 from cfl.pipeline import DEFAULT_PIPELINES
 from cfl.step_types import Context, Result
 
@@ -36,9 +36,8 @@ def run(ctx: Context, gh: Gh = gh, ask=agents.ask) -> Result:
         "SELECT repo, branch, depends_on FROM units WHERE id = %s", (ctx.unit_id,)
     ).fetchone()
     repo_dir = workspace.unit_dir(ctx.conn, ctx.unit_id)
-    allow = config.get("repos.allow", ctx.conn)
-    if allow and repo not in allow:
-        raise RuntimeError(f"{repo} isn't in repos.allow ({', '.join(allow)}): no PR from this machine")
+    if not projects.allows(repo, ctx.conn):
+        raise RuntimeError(f"{repo} isn't in repos.allow or any project's allow list: no PR from this machine")
     spec = factory_md.load(repo_dir)
     merged = _merge_base(repo_dir, spec.base_branch, branch)
     if isinstance(merged, dict):

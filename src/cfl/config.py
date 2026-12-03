@@ -96,10 +96,41 @@ def load_file(path: Path | None = None) -> dict:
     except tomllib.TOMLDecodeError as error:
         raise Invalid(f"{path}: {error}") from None
     _legacy_notify(data)
+    tables = data.pop("projects", None)
     flat = _flatten(data)
     for key, value in flat.items():
         check(key, value)
+    if tables is not None:
+        for project_id, table in _projects(tables, path).items():
+            for field_name, value in table.items():
+                flat[f"projects.{project_id}.{field_name}"] = value
+        flat["projects"] = sorted(tables)
     return flat
+
+
+PROJECT_ID = re.compile(r"[a-z][a-z0-9_-]{0,30}")
+PROJECT_FIELDS = {"name": str, "about": str, "guide": str, "root": str, "allow": list}
+
+
+def _projects(tables, path: Path) -> dict:
+    """[projects.<id>] tables (projects.py), checked: a short lowercase id, known fields of the right type,
+    a root, and repos written owner/name."""
+    if not isinstance(tables, dict) or not tables:
+        raise Invalid(f"{path}: projects: expected [projects.<id>] tables")
+    for project_id, table in tables.items():
+        at = f"{path}: projects.{project_id}"
+        if not PROJECT_ID.fullmatch(project_id):
+            raise Invalid(f"{at}: a project id is a short lowercase word (a-z, 0-9, _ and -)")
+        if not isinstance(table, dict) or (unknown := set(table) - set(PROJECT_FIELDS)):
+            raise Invalid(f"{at}: expected the keys {sorted(PROJECT_FIELDS)}" + (f", got {sorted(unknown)}" if isinstance(table, dict) else ""))
+        for field_name, kind in PROJECT_FIELDS.items():
+            if field_name in table and not isinstance(table[field_name], kind):
+                raise Invalid(f"{at}.{field_name}: expected {kind.__name__}, got {type(table[field_name]).__name__}")
+        if not table.get("root"):
+            raise Invalid(f"{at}.root: every project needs the folder that holds its checkouts")
+        if bad := [r for r in table.get("allow", []) if not (isinstance(r, str) and re.fullmatch(r"[\w.-]+/[\w.-]+", r))]:
+            raise Invalid(f"{at}.allow: expected owner/name repos, got {bad}")
+    return tables
 
 
 def check(key: str, value) -> None:
@@ -191,6 +222,8 @@ def effective(conn=None) -> dict:
 def set_runtime(conn, key: str, value) -> None:
     if key == "overrides" or key.startswith("overrides."):
         raise Invalid("overrides.* is read from config.toml only: every step reads it without the runtime settings")
+    if key == "projects" or key.startswith("projects."):
+        raise Invalid("projects.* is read from config.toml only: `cfl onboard --project <id>` writes it")
     if key == "state" or key.startswith("state."):
         raise Invalid("state.* is read from config.toml only: it says where the runtime settings themselves are kept")
     check(key, value)
@@ -242,6 +275,8 @@ def _template_table(name: str, values: dict) -> list[str]:
 
 
 def _default(key: str):
+    if key == "projects" or key.startswith("projects."):
+        return None  # [projects.<id>] tables have no defaults: no table, one project from [project] and [repos]
     node = DEFAULTS
     parts = key.split(".")
     for i, part in enumerate(parts):
