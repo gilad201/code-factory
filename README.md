@@ -49,7 +49,7 @@ macOS or Linux, [Claude Code](https://claude.com/claude-code) (`claude`, logged 
 ## Quick start
 
 ```sh
-uv tool install git+https://github.com/gilad201/code-factory   # the cfl command (or --editable . from a checkout)
+uv tool install factory-floor                            # the cfl command (or --editable . from a checkout)
 cfl onboard                                              # your project's folder, repos, name
 cfl onboard --scaffold --yes                             # a starting FACTORY.md where a repo has none
 cfl up                                                   # Postgres in docker, the daemon, the dashboard

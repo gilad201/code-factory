@@ -1,5 +1,5 @@
 [project]
-name = "cfl"
+name = "factory-floor"
 version = "0.1.0"
 description = "A local code factory: AI agents plan, code, review and open draft PRs across your repos, and stop wherever a person should decide"
 readme = "README.md"
@@ -33,6 +33,9 @@ Changelog = "https://github.com/gilad201/code-factory/blob/main/CHANGELOG.md"
 
 [project.scripts]
 cfl = "cfl.cli:main"
+
+[tool.uv.build-backend]
+module-name = "cfl"  # the package and the command stay cfl; factory-floor is the PyPI name
 
 [build-system]
 requires = ["uv_build>=0.13,<0.14"]

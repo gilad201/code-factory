@@ -12,6 +12,10 @@ All notable changes to this project are documented here. The format follows
 - CI on GitHub Actions (lint, tests against Postgres, build) and a tag-triggered PyPI release.
 - Desktop notifications on Linux through `notify-send`.
 
+### Changed
+
+- Published on PyPI as `factory-floor` (`uv tool install factory-floor`). The command is still `cfl`.
+
 ## [0.1.0] - 2026-12-01
 
 First version: the daemon, the pipeline (classify, plan, develop, review, checks, pr, ready, post,
