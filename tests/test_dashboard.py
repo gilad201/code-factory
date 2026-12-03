@@ -1606,3 +1606,25 @@ def test_every_ended_task_is_on_history_by_state_and_paged(conn, server):
         with pytest.raises(urllib.error.HTTPError) as error:
             get(server, path)
         assert error.value.code == 404, path
+
+
+def test_with_several_projects_history_filters_by_project_and_shows_each_tasks_project():
+    listing = hostile_listing() | {"projects": ["acme", "demo"], "project": "demo"}
+    listing["tasks"] = [t | {"project": "demo"} for t in listing["tasks"]]
+    html = dashboard.render_history(listing, [])
+    assert '<strong class="chip chip-on">demo</strong>' in html
+    assert 'href="/history?state=done"' in html, "every project: the state filter is kept"
+    assert 'href="/history?state=done&amp;project=acme"' in html
+    assert 'href="/history?state=failed&amp;project=demo"' in html, "the state chips keep the project"
+    assert "<th>project</th>" in html and "<td>demo</td>" in html
+
+
+def test_with_one_project_there_is_no_project_filter_or_column():
+    html = dashboard.render_history(hostile_listing() | {"projects": ["acme"], "project": None}, [])
+    assert "every project" not in html and "<th>project</th>" not in html
+
+
+def test_a_tasks_project_is_on_its_page():
+    detail = {"task": {"id": "t-1", "title": "x", "state": "done", "project": "demo<b>", "repos": []}, "units": [], "steps": [], "decisions": [], "cost_usd": 0}
+    html = dashboard.render_task(detail)
+    assert "Project" in html and "demo&lt;b&gt;" in html

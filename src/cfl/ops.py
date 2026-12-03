@@ -246,9 +246,10 @@ def tasks(
     per_page: int = 50,
     *,
     among: tuple[str, ...] = TASK_STATES,
+    project: str | None = None,
 ) -> dict:
-    """Every task in the `among` states, newest first, by state and paged: the dashboard's lists (status() keeps
-    its 24 h window)."""
+    """Every task in the `among` states, newest first, by state (and project) and paged: the dashboard's lists
+    (status() keeps its 24 h window)."""
     if state is not None and state not in among:
         raise Refused(f"state {state!r}: expected one of {list(among)}")
     if page < 1:
@@ -256,10 +257,13 @@ def tasks(
     cur = conn.cursor(row_factory=dict_row)
     rows = cur.execute(
         f"SELECT {TASK_COLUMNS} FROM tasks t WHERE (%(state)s::text IS NULL OR t.state = %(state)s)"
-        " AND t.state = ANY(%(among)s) ORDER BY t.created_at DESC, t.id LIMIT %(limit)s OFFSET %(offset)s",
-        {"state": state, "among": list(among), "limit": per_page, "offset": (page - 1) * per_page},
+        " AND t.state = ANY(%(among)s) AND (%(project)s::text IS NULL OR t.project = %(project)s)"
+        " ORDER BY t.created_at DESC, t.id LIMIT %(limit)s OFFSET %(offset)s",
+        {"state": state, "among": list(among), "project": project, "limit": per_page, "offset": (page - 1) * per_page},
     ).fetchall()
-    by_state = dict(conn.execute("SELECT state, count(*) FROM tasks GROUP BY state").fetchall())
+    by_state = dict(conn.execute(
+        "SELECT state, count(*) FROM tasks WHERE %s::text IS NULL OR project = %s GROUP BY state", (project, project)
+    ).fetchall())
     counts = {s: by_state.get(s, 0) for s in among}
     return {
         "tasks": [_jsonable(t) for t in rows],
@@ -269,7 +273,17 @@ def tasks(
         "total": sum(counts.values()) if state is None else counts[state],
         "counts": counts,
         "among": list(among),
+        "project": project,
+        "projects": project_ids(),
     }
+
+
+def project_ids() -> list[str]:
+    """The projects' ids, for filters; none when config.toml can't be read (doctor says why)."""
+    try:
+        return list(projects.all_projects())
+    except config.Invalid:
+        return []
 
 
 def running(conn: psycopg.Connection, busy: dict | None = None, log_lines: int = 5) -> dict:

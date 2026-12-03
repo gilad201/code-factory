@@ -425,8 +425,12 @@ def section(sid: str, emoji: str, heading: str, inner: str, cls: str = "") -> st
     return f'<section id="{esc(sid)}"{klass}><h2>{icon(emoji)} {esc(heading)}</h2>{inner}</section>'
 
 
-def list_url(state: str | None, page_number: int) -> str:
-    query = urlencode({**({"state": state} if state else {}), **({"page": page_number} if page_number > 1 else {})})
+def list_url(state: str | None, page_number: int, project: str | None = None) -> str:
+    query = urlencode({
+        **({"state": state} if state else {}),
+        **({"project": project} if project else {}),
+        **({"page": page_number} if page_number > 1 else {}),
+    })
     return f"/history?{query}" if query else "/history"
 
 
@@ -767,14 +771,15 @@ def running_now(running: dict) -> str:
     return section("running-now", "🏃", "Running now", table("what|task|step|model|elapsed|log", rows, empty))
 
 
-def up_next(tasks: list[dict], factory_paused: bool) -> str:
-    """The tasks that are queued or waiting, each with what it waits for."""
+def up_next(tasks: list[dict], factory_paused: bool, several: bool = False) -> str:
+    """The tasks that are queued or waiting, each with what it waits for (and its project, with several)."""
     order = ("running", "ready", "waiting", "new", "paused")
     queued = sorted((t for t in tasks if not t.get("running_step")), key=lambda t: order.index(t.get("state")))
     rows = [
         [
             task_link(t["id"]),
             *cells(t, "title"),
+            *([esc(t.get("project") or "?")] if several else []),
             state_badge(t.get("state"), task_label(t, factory_paused)),
             esc(", ".join(t.get("repos") or [])),
             esc(fmt_age(t.get("age_seconds"))),
@@ -783,7 +788,8 @@ def up_next(tasks: list[dict], factory_paused: bool) -> str:
         for t in queued
     ]
     empty = '<p class="empty">😴 Nothing is queued.</p>'
-    return section("up-next", "⏭️", "Up next", table("id|title|status|repos|age|PRs", rows, empty))
+    headers = "id|title|project|status|repos|age|PRs" if several else "id|title|status|repos|age|PRs"
+    return section("up-next", "⏭️", "Up next", table(headers, rows, empty))
 
 
 def render_status(
@@ -805,14 +811,15 @@ def render_status(
         factory_bar(status, running, restart_text, tick, claims or [], csrf),
         running_now(running),
         needs_you(decisions or [], failed or [], prs or []),
-        up_next(queued, paused),
+        up_next(queued, paused, len(ops.project_ids()) > 1),
     ]
     return page("Now", "".join(parts), active="tasks", live="tick")
 
 
 def all_tasks(listing: dict) -> str:
     state, number, per_page = listing["state"], listing["page"], listing["per_page"]
-    if listing["total"] == 0 and state is None:
+    project, several = listing.get("project"), len(listing.get("projects") or []) > 1
+    if listing["total"] == 0 and state is None and project is None:
         return '<p class="empty">🗂️ No ended tasks yet.</p>'
     filters = [("all", sum(listing["counts"].values()), None)]
     filters += [(name, listing["counts"].get(name, 0), name) for name in listing["among"]]
@@ -822,11 +829,20 @@ def all_tasks(listing: dict) -> str:
         if value == state:
             chips.append(f'<strong class="chip chip-on">{label}</strong>')
         else:
-            chips.append(f'<a class="chip" href="{esc(list_url(value, 1))}">{label}</a>')
+            chips.append(f'<a class="chip" href="{esc(list_url(value, 1, project))}">{label}</a>')
+    by_project = []
+    if several:
+        for value in (None, *listing["projects"]):
+            label = esc(value or "every project")
+            if value == project:
+                by_project.append(f'<strong class="chip chip-on">{label}</strong>')
+            else:
+                by_project.append(f'<a class="chip" href="{esc(list_url(state, 1, value))}">{label}</a>')
     rows = [
         [
             task_link(t["id"]),
             *cells(t, "title"),
+            *([esc(t.get("project") or "?")] if several else []),
             state_badge(t.get("state")),
             linear_link(t.get("linear_issue_id"), t.get("linear_issue_url")),
             esc(", ".join(t.get("repos") or [])),
@@ -837,13 +853,15 @@ def all_tasks(listing: dict) -> str:
         for t in listing["tasks"]
     ]
     pages = max(1, math.ceil(listing["total"] / per_page))
-    nav = [f'<a class="chip" href="{esc(list_url(state, number - 1))}">← newer</a>'] if number > 1 else []
+    nav = [f'<a class="chip" href="{esc(list_url(state, number - 1, project))}">← newer</a>'] if number > 1 else []
     nav.append(f"page {esc(number)} of {esc(pages)}")
     if number < pages:
-        nav.append(f'<a class="chip" href="{esc(list_url(state, number + 1))}">older →</a>')
+        nav.append(f'<a class="chip" href="{esc(list_url(state, number + 1, project))}">older →</a>')
+    headers = "id|title|project|state|linear|repos|current step|age|PRs" if several else "id|title|state|linear|repos|current step|age|PRs"
     return (
-        f'<div class="chips">{"".join(chips)}</div>'
-        + table("id|title|state|linear|repos|current step|age|PRs", rows)
+        (f'<div class="chips">{"".join(by_project)}</div>' if by_project else "")
+        + f'<div class="chips">{"".join(chips)}</div>'
+        + table(headers, rows)
         + f'<div class="chips">{"".join(nav)}</div>'
     )
 
@@ -883,6 +901,7 @@ def render_task(
         ("Kind", esc(task.get("kind"))),
         ("Source", f"{esc(task.get('source'))} {pr_link(task.get('source_ref'))}"),
         ("Linear", linear_link(task.get("linear_issue_id"), task.get("linear_issue_url"))),
+        *([("Project", esc(task["project"]))] if task.get("project") else []),
         ("Repos", esc(", ".join(task.get("repos") or []))),
         ("Pipeline", esc(" → ".join(task.get("pipeline") or []))),
         ("Cost (notional)", f"${esc(detail.get('cost_usd'))}"),
@@ -1525,8 +1544,12 @@ def make_handler(dsn: str | None, csrf: str, clock: TickClock | None = None, fee
                 except ValueError:
                     raise ops.Refused("page must be a number") from None
                 state = query.get("state", [None])[0]
+                project = query.get("project", [None])[0]
+                if project is not None and project not in ops.project_ids():
+                    raise ops.Refused(f"no project {project!r}")
                 return render_history(
-                    ops.tasks(conn, state, number, among=ops.ENDED_STATES), ops.prs(conn, days=None)["prs"]
+                    ops.tasks(conn, state, number, among=ops.ENDED_STATES, project=project),
+                    ops.prs(conn, days=None)["prs"],
                 )
             if path == "/claims":
                 data = ops.input_claims(conn)
