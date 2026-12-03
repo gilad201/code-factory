@@ -170,3 +170,48 @@ def test_the_task_list_filters_by_project_and_counts_within_it(conn, two):
     demo = ops.tasks(conn, among=("done",), project="demo")
     assert every["total"] == 3 and every["projects"] == ["acme", "demo"]
     assert demo["total"] == 2 and demo["counts"] == {"done": 2} and {t["project"] for t in demo["tasks"]} == {"demo"}
+
+
+# A project's own settings -------------------------------------------------------------------------------
+
+DEMO_SETTINGS = '\n[projects.demo.models]\ndevelop = "codex:gpt-6-luna"\n[projects.demo.effort]\nreview = "max"\n[projects.demo.gates]\nplan_approval = false\n[projects.demo.limits]\ncycles = 4\n[projects.demo.limits.run_cost_usd]\ndevelop = 2.5\n'
+
+
+def test_a_projects_own_settings_win_for_its_tasks_only(conn, two):
+    settings(config.file_path().read_text() + DEMO_SETTINGS)
+    demo = store.add_task(conn, "x", project="demo")
+    acme = store.add_task(conn, "y", project="acme")
+    assert config.model_for(conn, demo, "develop") == "codex:gpt-6-luna"
+    assert config.model_for(conn, acme, "develop") == "sonnet"
+    assert config.for_task("effort.review", conn, demo) == "max" and config.for_task("effort.review", conn, acme) == "high"
+    assert config.for_task("limits.run_cost_usd.develop", conn, demo) == pytest.approx(2.5)
+    assert config.for_task("limits.run_cost_usd.develop", conn, acme) is None
+    assert store.settings(conn, demo).gates_off == {"plan_approval"} and store.settings(conn, demo).cycles == 4
+    assert store.settings(conn, acme).gates_off == frozenset() and store.settings(conn, acme).cycles == 2
+
+
+def test_the_task_wins_over_its_project_and_the_project_over_runtime_settings(conn, two):
+    settings(config.file_path().read_text() + DEMO_SETTINGS)
+    config.set_runtime(conn, "models.develop", "opus")
+    demo = store.add_task(conn, "x", project="demo", models='{"develop": "haiku"}')
+    assert config.model_for(conn, demo, "develop") == "haiku"
+    conn.execute("UPDATE tasks SET models = '{}' WHERE id = %s", (demo,))
+    assert config.model_for(conn, demo, "develop") == "codex:gpt-6-luna"
+    assert config.model_for(conn, store.add_task(conn, "y", project="acme"), "develop") == "opus"
+
+
+@pytest.mark.parametrize(
+    ("table", "why"),
+    [
+        ("[projects.demo.models]\ndevelop = \"gemini:pro\"\n", "projects.demo.models.develop: unknown agent backend"),
+        ("[projects.demo.models]\nlinear = \"codex:gpt-6-luna\"\n", "claude.ai connectors"),
+        ("[projects.demo.effort]\nplan = \"huge\"\n", "projects.demo.effort.plan"),
+        ("[projects.demo.gates]\nplan_approval = \"no\"\n", "expected bool"),
+        ("[projects.demo.gates]\nmerge = true\n", "unknown setting"),
+        ("[projects.demo.limits]\ncycles = 0\n", "above 0"),
+    ],
+)
+def test_a_projects_settings_are_checked_like_the_global_ones(table, why):
+    settings(f'[projects.demo]\nroot = "/tmp"\n{table}')
+    with pytest.raises(config.Invalid, match=why):
+        config.load_file()

@@ -103,13 +103,22 @@ def load_file(path: Path | None = None) -> dict:
     if tables is not None:
         for project_id, table in _projects(tables, path).items():
             for field_name, value in table.items():
-                flat[f"projects.{project_id}.{field_name}"] = value
+                if field_name in PROJECT_SETTINGS:  # its own settings, checked as the global ones are
+                    for key, setting in _flatten({field_name: value}).items():
+                        try:
+                            check(key, setting)
+                        except Invalid as error:
+                            raise Invalid(f"{path}: projects.{project_id}.{error}") from None
+                        flat[f"projects.{project_id}.{key}"] = setting
+                else:
+                    flat[f"projects.{project_id}.{field_name}"] = value
         flat["projects"] = sorted(tables)
     return flat
 
 
 PROJECT_ID = re.compile(r"[a-z][a-z0-9_-]{0,30}")
-PROJECT_FIELDS = {"name": str, "about": str, "guide": str, "root": str, "allow": list}
+PROJECT_SETTINGS = ("models", "effort", "gates", "limits")  # a project's own: these settings for its tasks
+PROJECT_FIELDS = {"name": str, "about": str, "guide": str, "root": str, "allow": list} | dict.fromkeys(PROJECT_SETTINGS, dict)
 
 
 def _projects(tables, path: Path) -> dict:
@@ -239,9 +248,24 @@ def unset_runtime(conn, key: str) -> None:
 
 
 def model_for(conn, task_id: str, step: str) -> str:
-    """A task's own model for the step wins over the settings."""
+    """A task's own model for the step wins over its project's, which wins over the settings."""
     row = conn.execute("SELECT models->>%s FROM tasks WHERE id = %s", (step, task_id)).fetchone()
-    return row[0] if row and row[0] else str(get(f"models.{step}", conn))
+    return row[0] if row and row[0] else str(for_task(f"models.{step}", conn, task_id))
+
+
+def for_task(key: str, conn, task_id: str | None):
+    """A setting for one task: its project's own (`[projects.<id>.models]`, `.effort`, `.gates`, `.limits`),
+    else the setting as `get` reads it (runtime, file, default)."""
+    if task_id is not None and key.split(".", 1)[0] in PROJECT_SETTINGS:
+        from cfl import projects  # here: projects imports config
+
+        try:
+            project = projects.of_task(conn, task_id)
+        except Invalid:
+            project = None
+        if project is not None and key in project.settings:
+            return project.settings[key]
+    return get(key, conn)
 
 
 def template() -> str:
