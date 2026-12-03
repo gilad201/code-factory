@@ -130,7 +130,7 @@ def test_a_backend_named_by_a_model_setting_must_be_installed(tmp_path):
     from cfl import config
 
     config.file_path().parent.mkdir(parents=True, exist_ok=True)
-    config.file_path().write_text('[models]\ndevelop = "codex:gpt-5.2"\n')
+    config.file_path().write_text('[models]\ndevelop = "codex:gpt-6-luna"\n')
     codex = os.environ["CFL_CODEX"]  # the sealed stub's path
 
     def run(cmd):

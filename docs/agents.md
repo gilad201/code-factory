@@ -7,11 +7,11 @@ Every model call goes through one function, `agents.ask`. The model setting pick
 [models]
 classify = "haiku"              # a bare name is Claude: claude -p --model haiku
 plan     = "claude:opus"        # the same, spelled out
-develop  = "codex:gpt-5.2"      # OpenAI's Codex CLI: codex exec --model gpt-5.2
+develop  = "codex:gpt-6-luna"      # OpenAI's Codex CLI: codex exec --model gpt-6-luna
 review   = "opus"               # a different model family reviews the code
 ```
 
-Or from your Claude, for every task from now on: `set_config("models.develop", "codex:gpt-5.2")`.
+Model names change: `codex debug models` lists the ones your Codex account has. Or from your Claude, for every task from now on: `set_config("models.develop", "codex:gpt-6-luna")`.
 
 Having one family write the code and another review it is a cheap way to catch what one model
 misses about its own work.
@@ -23,9 +23,9 @@ misses about its own work.
 | CLI | [Claude Code](https://claude.com/claude-code), `claude -p` | [Codex CLI](https://developers.openai.com/codex), `codex exec` |
 | Login | yours (`claude`) | yours (`codex login`) |
 | Steps | all | all but the Linear and Slack ones (`models.linear`, `models.inputs`, and `models.wording` with `notify.via = "slack"`): they use claude.ai connectors |
-| Edits limited to the worktree | per-tool permission rules | `--sandbox workspace-write` (plan, review and short calls run `read-only`) |
+| Edits limited to the worktree | per-tool permission rules | `--sandbox workspace-write` with `/tmp` and `$TMPDIR` taken out, so only the worktree is writable (plan, review and short calls run `read-only`) |
 | Forbidden and decision paths | refused in the run | the run may write them; the commit puts them back and fails the step |
-| Commands develop may run | only the repo's own check commands (FACTORY.md) | any command, inside Codex's sandbox (its defaults: writes only in the worktree, network off) |
+| Commands develop may run | only the repo's own check commands (FACTORY.md) | any command, inside that sandbox (network off by default) |
 | Structured answers | `--json-schema` | `--output-schema` (strict; the factory adapts the schema) |
 | Cost in USD, `limits.run_cost_usd` | recorded and enforced | not reported: tokens only, so costs show $0 and caps don't apply |
 | Repo instructions | `CLAUDE.md`, `.claude/` | what Codex itself reads (`AGENTS.md`); the step's instructions go at the top of the prompt |
@@ -41,9 +41,19 @@ without per-path rules, develop checks the diff before committing. A change unde
 as it was, and the step fails with the paths named. Nothing is committed. The rest of the work stays
 in the worktree for the next round.
 
-Codex's sandbox can also stop the repo's own tests inside a develop run, for example when a tool
-writes a cache outside the worktree (`~/.cache/uv`) or needs the network. The factory's checks step
-still runs every check outside the sandbox after develop, so a change is never let through untested.
+Codex's sandbox usually stops the repo's own tests inside a develop run: `uv run pytest`, for one,
+fails writing its cache in `~/.cache/uv`. So Codex codes without running the tests, and the factory's
+checks step runs every check outside the sandbox afterwards: a change is never let through untested,
+but a failing one costs a round.
+
+### Checked against the real CLI
+
+With codex-cli 0.173.0 (2026-12-03): a structured call (the strict schema round trip, token counts);
+a develop run asked to also write outside its worktree, where Codex's default `workspace-write` let a
+write to `/tmp` through (now closed: the factory turns those exceptions off, and home, `/tmp` and
+`$TMPDIR` writes are refused); and a factory task end to end on factory-demo, with Claude Opus
+planning and reviewing and Codex `gpt-6-luna` developing: the repo's checks passed and it became
+[factory-demo#5](https://github.com/gilad201/factory-demo/pull/5) (develop: 426k tokens in, 7k out).
 
 Changes under `.claude/` still work the way they do with Claude: through the `.cfl-claude/` stage,
 shown to you as a diff to approve.

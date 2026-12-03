@@ -263,7 +263,7 @@ cfl close <id> --reason <why>                            # a failed or paused ta
 
 - **Settings** in `~/.code-factory/config.toml`, or `set_config` from your Claude:
   - `models.<step>` and `effort.<step>`: the model each step uses and how hard it thinks. A model can
-    name another agent CLI, e.g. `models.develop = "codex:gpt-5.2"`: see [agents.md](agents.md).
+    name another agent CLI, e.g. `models.develop = "codex:gpt-6-luna"`: see [agents.md](agents.md).
   - `gates.plan_approval` and `gates.post_review`: set to `false` to turn that gate off.
   - `concurrency.total` and `concurrency.per_repo`: how many steps run at once.
   - `limits.cycles`: review rounds before `review_dispute`. `limits.run_cost_usd.<step>`: a cost cap per step.

@@ -155,7 +155,7 @@ def _check_model(key: str, value) -> None:
     from cfl import agents  # here, not at the top: agents loads the backends, and every module loads config
 
     if not isinstance(value, str) or not value.strip():
-        raise Invalid(f"{key}: expected a model name such as 'sonnet' or 'codex:gpt-5.2', got {value!r}")
+        raise Invalid(f"{key}: expected a model name such as 'sonnet' or 'codex:gpt-6-luna', got {value!r}")
     try:
         backend = agents.backend_of(value)
     except agents.UnknownBackend as error:

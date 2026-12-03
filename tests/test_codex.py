@@ -60,31 +60,34 @@ def fake(stream, code=0, seen=None):
 
 def test_a_minimal_call_is_read_only_ephemeral_and_ignores_the_users_codex_config():
     seen = []
-    answer = codex.ask("p", model="gpt-5.2", system="be brief", schema=SCHEMA, popen=fake(events(), seen=seen))
+    answer = codex.ask("p", model="gpt-6-luna", system="be brief", schema=SCHEMA, popen=fake(events(), seen=seen))
     argv, _ = seen[0]
     assert argv[0] == os.environ["CFL_CODEX"] and argv[1] == "exec"
     for flag in ("--json", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check"):
         assert flag in argv
     assert argv[argv.index("--sandbox") + 1] == "read-only"
-    assert argv[argv.index("--model") + 1] == "gpt-5.2"
+    assert argv[argv.index("--model") + 1] == "gpt-6-luna"
     assert argv[-1].startswith("<instructions>\nbe brief\n</instructions>") and argv[-1].endswith("\n\np")
     assert seen[1]["required"] == ["kind", "note"] and seen[1]["properties"]["note"]["type"] == ["string", "null"]
     assert answer.structured == {"kind": "bug"}, "the null the strict schema allowed is dropped again"
-    assert answer.model == "codex:gpt-5.2" and not answer.cost_usd
+    assert answer.model == "codex:gpt-6-luna" and not answer.cost_usd
     assert (answer.tokens_in, answer.tokens_out) == (1000, 70)
 
 
 def test_a_develop_call_may_write_in_its_worktree_and_a_plan_may_not(tmp_path):
     seen = []
-    common = {"model": "gpt-5.2", "minimal": False, "cwd": tmp_path, "tools": ("Read", "Edit", "Bash"), "effort": "max"}
+    common = {"model": "gpt-6-luna", "minimal": False, "cwd": tmp_path, "tools": ("Read", "Edit", "Bash"), "effort": "max"}
     codex.ask("p", **common, popen=fake(events("done"), seen=seen))
     argv = seen[0][0]
     assert argv[argv.index("--sandbox") + 1] == "workspace-write"
     assert argv[argv.index("--cd") + 1] == str(tmp_path)
-    assert "model_reasoning_effort=xhigh" in argv
+    assert "model_reasoning_effort=max" in argv
+    assert "sandbox_workspace_write.exclude_slash_tmp=true" in argv
+    assert "sandbox_workspace_write.exclude_tmpdir_env_var=true" in argv
     seen.clear()
     codex.ask("p", **common, permission_mode="plan", popen=fake(events("done"), seen=seen))
     assert seen[0][0][seen[0][0].index("--sandbox") + 1] == "read-only"
+    assert "sandbox_workspace_write.exclude_slash_tmp=true" not in seen[0][0]
 
 
 def test_the_binary_comes_from_cfl_codex(monkeypatch):

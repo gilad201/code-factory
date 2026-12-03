@@ -83,7 +83,7 @@ def build() -> MCPServer:
 
     @server.tool()
     def set_config(key: str, value: Any = None, unset: bool = False) -> dict[str, Any]:
-        """Change a setting now, over config.toml (e.g. models.develop = "opus" or "codex:gpt-5.2", gates.plan_approval = false,
+        """Change a setting now, over config.toml (e.g. models.develop = "opus" or "codex:gpt-6-luna", gates.plan_approval = false,
         concurrency.total = 2, paused = true); unset=true goes back to the file's value. Only on the
         developer's request."""
         return call(ops.set_config, key, value, unset)

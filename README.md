@@ -39,7 +39,7 @@ with a real bug and a missing feature, and a FACTORY.md ready to go.
   paths are off limits and which need a person. The factory proves its work with your own checks.
 - **The right model, and agent, for each step.** A cheap model classifies, a strong one plans and
   reviews, another writes the code. Claude Code by default; Codex for any step you choose
-  (`models.develop = "codex:gpt-5.2"`), so one model family can review another's work ([docs/agents.md](docs/agents.md)). Every step's cost is recorded, and a budget can cap each step.
+  (`models.develop = "codex:gpt-6-luna"`), so one model family can review another's work ([docs/agents.md](docs/agents.md)). Every step's cost is recorded, and a budget can cap each step.
 - **Local and private.** No server, no new account: your machine, your `claude` and `gh` logins, state
   in a local Postgres.
 
