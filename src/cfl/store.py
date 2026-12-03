@@ -259,7 +259,7 @@ def snapshot(conn: psycopg.Connection, task_id: str) -> Snapshot:
         (task_id,),
     ).fetchone()[0]
     task = Task(t["id"], t["state"], tuple(t["pipeline"]), bool(t["linear"]), retried_after=fence)
-    return Snapshot(task, units, runs, decisions, settings(conn))
+    return Snapshot(task, units, runs, decisions, settings(conn, task_id))
 
 
 def open_prs(conn: psycopg.Connection) -> list[tuple[int, str, str]]:
@@ -529,10 +529,11 @@ def unit_repo(conn: psycopg.Connection, unit_id: int | None) -> str | None:
     return conn.execute("SELECT repo FROM units WHERE id = %s", (unit_id,)).fetchone()[0]
 
 
-def settings(conn: psycopg.Connection) -> Settings:
-    gates_off = frozenset(g for g in ("plan_approval", "post_review") if not config.get(f"gates.{g}", conn))
+def settings(conn: psycopg.Connection, task_id: str | None = None) -> Settings:
+    """The pipeline's settings, for one task: its project's own gates and limits.cycles win (config.for_task)."""
+    gates_off = frozenset(g for g in ("plan_approval", "post_review") if not config.for_task(f"gates.{g}", conn, task_id))
     try:
         yours = pipelines.load().unit_steps
     except pipelines.Invalid:
         yours = frozenset()  # cfl doctor names the problem; a task naming one of the steps fails with it
-    return Settings(int(config.get("limits.cycles", conn)), gates_off, bool(config.get("linear.sync", conn)), yours)
+    return Settings(int(config.for_task("limits.cycles", conn, task_id)), gates_off, bool(config.get("linear.sync", conn)), yours)

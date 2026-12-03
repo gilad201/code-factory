@@ -81,7 +81,21 @@ a repo belongs to one project only (`cfl doctor` fails on a repo in two).
 A task belongs to one project. Give it with `cfl add "..." --project demo` (or `project` in `add_tasks`),
 or let classify pick: it sees every project's description and repos, and the repos it picks decide. A
 GitHub issue's task is its repo's project. From then on classify, plan and the guide every run loads
-are that project's only, and `cfl status` shows each task's project.
+are that project's only, and `cfl status` and the dashboard show each task's project.
+
+A project can have its own models, effort, gates and limits. For its tasks they win over the global
+settings (a task's own model still wins over its project's):
+
+```toml
+[projects.demo.models]
+develop = "codex:gpt-6-luna"     # Codex writes the demo's code; every other project keeps the default
+[projects.demo.gates]
+plan_approval = false
+[projects.demo.limits]
+cycles = 3
+```
+
+They are checked like the global settings and read from config.toml only.
 
 ### Give each repo a FACTORY.md
 

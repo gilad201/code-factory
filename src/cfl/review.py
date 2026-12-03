@@ -104,10 +104,10 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
         tools=("Read", "Grep", "Glob", "Bash"),
         allowed_tools=(*ALLOWED, *(develop.bash_rules(spec) if spec else ())),
         permission_mode="dontAsk",
-        effort=str(config.get("effort.review", ctx.conn)),
+        effort=str(config.for_task("effort.review", ctx.conn, ctx.task_id)),
         append_system=text,
         schema=SCHEMA,
-        max_budget_usd=config.get("limits.run_cost_usd.review", ctx.conn),
+        max_budget_usd=config.for_task("limits.run_cost_usd.review", ctx.conn, ctx.task_id),
         timeout=3600,
         log=log,
     )

@@ -30,7 +30,8 @@ The first public release. Install it with `uv tool install factory-floor`; the c
 - Your own pipelines: `~/.code-factory/pipelines.yaml` sets the steps per task kind and adds command
   steps of your own, run per repo after develop. See docs/pipelines.md.
 - Several projects in one factory: `cfl onboard --project <id>`. A task belongs to one project, and
-  classify, plan and the guide are scoped to it.
+  classify, plan and the guide are scoped to it. A project can have its own models, effort, gates and
+  limits (`[projects.<id>.models]` and so on), and the dashboard filters tasks by project.
 
 ### Inputs and notifications
 

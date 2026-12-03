@@ -101,10 +101,10 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
             allowed_tools=(*BASE_TOOLS, *bash_rules(ws.spec)),
             disallowed_tools=_disallowed(ws.spec.forbidden_paths, operator_paths(the_brief)),
             permission_mode="dontAsk",
-            effort=str(config.get("effort.develop", ctx.conn)),
+            effort=str(config.for_task("effort.develop", ctx.conn, ctx.task_id)),
             append_system=text,
             schema=SCHEMA,
-            max_budget_usd=config.get("limits.run_cost_usd.develop", ctx.conn),
+            max_budget_usd=config.for_task("limits.run_cost_usd.develop", ctx.conn, ctx.task_id),
             timeout=3600,
             log=log,
         )

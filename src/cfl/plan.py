@@ -99,10 +99,10 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
         cwd=root,
         tools=TOOLS,
         permission_mode="plan",
-        effort=str(config.get("effort.plan", ctx.conn)),
+        effort=str(config.for_task("effort.plan", ctx.conn, ctx.task_id)),
         append_system=text,
         schema=schema(sorted(set(_project_repos(ctx)) | set(readable))),
-        max_budget_usd=config.get("limits.run_cost_usd.plan", ctx.conn),
+        max_budget_usd=config.for_task("limits.run_cost_usd.plan", ctx.conn, ctx.task_id),
         timeout=1800,
         log=log,
     )

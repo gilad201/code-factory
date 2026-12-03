@@ -24,7 +24,7 @@ whose guide and description to use.
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from cfl import config, paths
@@ -38,6 +38,7 @@ class Project:
     root: Path
     allow: tuple[str, ...]
     guide_setting: str = ""
+    settings: dict = field(default_factory=dict)  # its own models.*, effort.*, gates.*, limits.* (config.for_task)
 
     @property
     def guide(self) -> Path:
@@ -82,6 +83,7 @@ def all_projects(file: dict | None = None) -> dict[str, Project]:
             Path(str(file.get(prefix + "root") or "")).expanduser(),
             tuple(file.get(prefix + "allow") or ()),
             str(file.get(prefix + "guide") or ""),
+            {k.removeprefix(prefix): v for k, v in file.items() if k.startswith(prefix) and k.removeprefix(prefix).split(".", 1)[0] in config.PROJECT_SETTINGS},
         )
     return out
 
