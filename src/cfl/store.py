@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import psycopg
 from psycopg.rows import dict_row
 
-from cfl import config, db
+from cfl import config, db, pipelines
 from cfl.pipeline import RECHECK_STATES, Decision, Run, Settings, Snapshot, Task, Unit
 
 if TYPE_CHECKING:
@@ -531,4 +531,8 @@ def unit_repo(conn: psycopg.Connection, unit_id: int | None) -> str | None:
 
 def settings(conn: psycopg.Connection) -> Settings:
     gates_off = frozenset(g for g in ("plan_approval", "post_review") if not config.get(f"gates.{g}", conn))
-    return Settings(int(config.get("limits.cycles", conn)), gates_off, bool(config.get("linear.sync", conn)))
+    try:
+        yours = pipelines.load().unit_steps
+    except pipelines.Invalid:
+        yours = frozenset()  # cfl doctor names the problem; a task naming one of the steps fails with it
+    return Settings(int(config.get("limits.cycles", conn)), gates_off, bool(config.get("linear.sync", conn)), yours)

@@ -236,7 +236,7 @@ def run_step(step_id: int, conn: psycopg.Connection | None = None) -> int:
         task_id, unit_id, step, rnd = conn.execute(
             "SELECT task_id, unit_id, step, round FROM steps WHERE id = %s", (step_id,)
         ).fetchone()
-        handler = steps.HANDLERS.get(step)
+        handler = steps.handler(step)
         if handler is None:
             finish(conn, step_id, "failed", exit_code=0, error=f"the {step} step isn't built yet")
             return 0

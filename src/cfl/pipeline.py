@@ -119,6 +119,7 @@ class Settings:
     cycles: int = MAX_ROUNDS
     gates_off: frozenset[str] = frozenset()
     linear_sync: bool = False
+    unit_steps: frozenset[str] = frozenset()  # your own steps (pipelines.yaml): per repo, rerun each round
 
 
 @dataclass(frozen=True)
@@ -139,9 +140,11 @@ DEFAULT_PIPELINES = {
 }
 
 
-def pipeline_for(kind: str, skip: tuple[str, ...] = (), only: tuple[str, ...] = ()) -> tuple[str, ...]:
-    """The kind's default steps, minus `skip`, or just `only` (in the default order)."""
-    steps = DEFAULT_PIPELINES[kind]
+def pipeline_for(
+    kind: str, skip: tuple[str, ...] = (), only: tuple[str, ...] = (), by_kind: dict | None = None
+) -> tuple[str, ...]:
+    """The kind's steps (`by_kind`, from pipelines.yaml, else the defaults), minus `skip`, or just `only`."""
+    steps = (by_kind or DEFAULT_PIPELINES)[kind]
     if only:
         return tuple(s for s in steps if s in only)
     return tuple(s for s in steps if s not in skip)
@@ -193,7 +196,7 @@ def next_step(snap: Snapshot) -> list[Action]:
     if any(r.state == "running" and r.unit_id is None and r.step != LINEAR for r in snap.runs):
         return [Wait("a step is running")]
 
-    before, per_unit, after = _segments(snap.task.pipeline)
+    before, per_unit, after = _segments(snap.task.pipeline, snap.settings.unit_steps)
     for step in (CLASSIFY, *before):
         if (action := _task_step(snap, step)) is not None:
             return [action]
@@ -283,9 +286,9 @@ def recheck(snap: Snapshot, unit_id: int, base_sha: str) -> Start | None:
     return Start(RECHECK, unit_id, pr.round) if trailing < MAX_RECHECK_TRIES else None
 
 
-def _segments(pipeline: tuple[str, ...]) -> tuple[list[str], list[str], list[str]]:
+def _segments(pipeline: tuple[str, ...], yours: frozenset[str] = frozenset()) -> tuple[list[str], list[str], list[str]]:
     steps = [s for s in pipeline if s != CLASSIFY]
-    unit_at = [i for i, s in enumerate(steps) if s in UNIT_STEPS]
+    unit_at = [i for i, s in enumerate(steps) if s in UNIT_STEPS or s in yours]
     if not unit_at:
         return steps, [], []
     return steps[: unit_at[0]], steps[unit_at[0] : unit_at[-1] + 1], steps[unit_at[-1] + 1 :]
@@ -323,7 +326,7 @@ def _unit(snap: Snapshot, unit: Unit, steps: list[str]) -> Action | None:
         elif step == "ready":
             step_round = _after_pr_round(snap, unit, step, pr_round)
         else:
-            step_round = rnd if step in ROUND_STEPS else _round(snap, step, unit.id)
+            step_round = rnd if step in ROUND_STEPS or step in snap.settings.unit_steps else _round(snap, step, unit.id)
         if (action := _settle(snap, step, unit.id, step_round)) is not None:
             return action
         if step == "develop" and (action := _develop_questions(snap, unit, rnd)) is not None:

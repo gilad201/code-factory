@@ -40,6 +40,8 @@ with a real bug and a missing feature, and a FACTORY.md ready to go.
 - **The right model, and agent, for each step.** A cheap model classifies, a strong one plans and
   reviews, another writes the code. Claude Code by default; Codex for any step you choose
   (`models.develop = "codex:gpt-6-luna"`), so one model family can review another's work ([docs/agents.md](docs/agents.md)). Every step's cost is recorded, and a budget can cap each step.
+- **Your pipeline.** Change the steps per task kind and add your own (a scanner, a build, an e2e suite)
+  in `~/.code-factory/pipelines.yaml` ([docs/pipelines.md](docs/pipelines.md)).
 - **Local and private.** No server, no new account: your machine, your `claude` and `gh` logins, state
   in a local Postgres.
 
@@ -103,6 +105,7 @@ In `.claude/skills/`, to symlink into `~/.claude/skills/`:
 
 - `agents.py` picks the agent CLI for each model call from the model's prefix: `claude.py` (default) or
   `codex.py` ([docs/agents.md](docs/agents.md)).
+- `pipelines.py` reads your `pipelines.yaml`; `command_step.py` runs your own steps.
 - `pipeline.py` decides what a task does next. It is pure: no clock, no database, no processes.
 - `daemon.py` runs the tick. Each step runs as `cfl run-step <id>` in its own process (`runner.py`).
 - `steps.py` maps step names to handlers: `classify`, `plan`, `develop`, `review`, `checks`, `pr`,

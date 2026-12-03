@@ -270,6 +270,8 @@ cfl close <id> --reason <why>                            # a failed or paused ta
   - `pr.ready_after_review`: whether the factory marks its PR ready (otherwise it stays a draft).
   - `notify.enabled`, `notify.via` (`desktop`: osascript on macOS, notify-send on Linux; or `slack`), `notify.slack_channel`.
   - `explain.style`: how decision explanations are written: `adhd` (default), `plain`, or your own rules file.
+- **Your own pipelines**, in `~/.code-factory/pipelines.yaml`: the steps per task kind, and steps of your
+  own (a scanner, a build, an e2e suite) that run in each repo's worktree. See [pipelines.md](pipelines.md).
 - **Per task**, through `add_tasks` or `set_pipeline`: `kind`, `repos`, `skip`, `only`,
   `linear: false`. From a terminal, a plan and nothing else:
 

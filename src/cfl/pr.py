@@ -15,12 +15,16 @@ from collections.abc import Callable
 from pathlib import Path
 
 from cfl import agents, config, db, develop, factory_md, github_issues, wording, workspace
+from cfl.pipeline import DEFAULT_PIPELINES
 from cfl.step_types import Context, Result
 
 LINKS = "<!-- code-factory:links -->"
 OVERRIDE_LINE = "**FACTORY.md:** a local override"
 
 Gh = Callable[[list[str], Path], subprocess.CompletedProcess]
+
+
+steps_built_in = frozenset({"classify", "linear", "recheck"}) | {s for p in DEFAULT_PIPELINES.values() for s in p}
 
 
 def gh(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
@@ -139,7 +143,7 @@ def body_for(ctx: Context, repo: str, depends_on: list[str], repo_dir: Path | No
             ],
             "",
         ]
-    lines += _checks(ctx) + _review(ctx) + _runs(ctx)
+    lines += _checks(ctx) + _your_steps(ctx) + _review(ctx) + _runs(ctx)
     lines += [
         LINKS,
         "",
@@ -299,6 +303,25 @@ def _link_back(dep_url: str, url: str, repo_dir: Path, gh: Gh) -> None:
         else f"{body.stdout}\n\n**Used by:** {url}"
     )
     gh(["pr", "edit", dep_url, "--body", edited], repo_dir)
+
+
+def _your_steps(ctx: Context) -> list[str]:
+    """The task's own steps (pipelines.yaml) and how each went in this unit's latest run of it."""
+    pipeline = ctx.conn.execute("SELECT pipeline FROM tasks WHERE id = %s", (ctx.task_id,)).fetchone()[0]
+    marks = []
+    for step in pipeline:
+        if step in steps_built_in:
+            continue
+        out = _last(ctx, step)
+        if out is None:
+            continue
+        if out.get("skipped"):
+            marks.append(f"- ⏭️ {step}: skipped ({out['skipped']})")
+        elif out.get("passed"):
+            marks.append(f"- ✅ {step}: `{out.get('command')}`")
+        else:
+            marks.append(f"- ⚠️ {step} failed (exit {out.get('exit_code')}) and `on_fail: continue` let it through: `{out.get('command')}`")
+    return ["### Your steps", *marks, ""] if marks else []
 
 
 def _last(ctx: Context, step: str) -> dict | None:

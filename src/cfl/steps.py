@@ -3,9 +3,11 @@
 from cfl import (
     checks,
     classify,
+    command_step,
     develop,
     learn,
     linear,
+    pipelines,
     plan,
     post,
     pr,
@@ -15,7 +17,7 @@ from cfl import (
 )
 from cfl.step_types import Context, Handler, Result
 
-__all__ = ["HANDLERS", "Context", "Handler", "Result"]
+__all__ = ["HANDLERS", "Context", "Handler", "Result", "handler"]
 
 HANDLERS: dict[str, Handler] = {
     "classify": classify.run,
@@ -30,3 +32,13 @@ HANDLERS: dict[str, Handler] = {
     "linear": linear.run,
     "learn": learn.run,
 }
+
+
+def handler(step: str) -> Handler | None:
+    """The built-in step's handler, or the command of one of yours (pipelines.yaml); None when it is neither.
+    An invalid pipelines.yaml raises: the step fails with what is wrong in it."""
+    if step in HANDLERS:
+        return HANDLERS[step]
+    if step in pipelines.load().steps:
+        return lambda ctx: command_step.run(ctx, step)
+    return None
