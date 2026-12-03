@@ -106,6 +106,9 @@ def input_known(conn: psycopg.Connection, input_name: str, ref: str) -> bool:
     if input_name == "linear":
         sql += " UNION ALL SELECT 1 FROM tasks WHERE source_ref = %s OR linear_issue_id = %s"
         args += (ref, ref)
+    elif input_name == "github":
+        sql += " UNION ALL SELECT 1 FROM tasks WHERE source = 'github' AND source_ref = %s"
+        args += (ref,)
     return conn.execute(sql + " LIMIT 1", args).fetchone() is not None
 
 
@@ -117,6 +120,19 @@ def add_input_task(conn: psycopg.Connection, identifier: str, title: str, *, kin
             repos=[], skip=[], pipeline=[], linear=True,
         )
         db.event(conn, "input_added", task_id=task_id, input="linear", ref=identifier, claim=claim)
+    return task_id
+
+
+def add_github_task(
+    conn: psycopg.Connection, ref: str, title: str, text: str, *, repo: str, kind: str | None, claim: str
+) -> str:
+    """A task for a GitHub issue this machine claimed (github_issues.py): its repo pinned, its text the issue's."""
+    with conn.transaction():
+        task_id = add_task(
+            conn, title[:120] or ref, source="github", body=text, source_ref=ref, kind=kind,
+            repos=[repo], skip=[], pipeline=[], linear=False,
+        )
+        db.event(conn, "input_added", task_id=task_id, input="github", ref=ref, claim=claim)
     return task_id
 
 

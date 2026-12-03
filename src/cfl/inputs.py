@@ -1,8 +1,9 @@
 """`cfl claim`: work handed to this factory on a timer. A claim is one input on one timer, registered by the
 developer and run by the daemon when its timer is due (`cfl claim --due`).
 
-- Every input is off until `cfl claim` registers it. There is one Linear claim, and one Slack claim per
-  channel; a second registration needs --overwrite. Claims are events, changed under an advisory lock.
+- Every input is off until `cfl claim` registers it. There is one Linear claim, one GitHub claim
+  (github_issues.py: issues through `gh`, no model), and one Slack claim per channel; a second registration
+  needs --overwrite. Claims are events, changed under an advisory lock.
 - Linear is the only intake. Slack items become (or join) Linear issues tagged cf-<developer>, and tagged
   issues become tasks.
 - An issue becomes a task only after this machine claims it on Linear (the earliest `cfl claim` comment
@@ -29,7 +30,20 @@ import re
 import subprocess
 import time
 
-from cfl import agents, claude, config, db, explain, learn, linear, notify, ops, pipeline, store
+from cfl import (
+    agents,
+    claude,
+    config,
+    db,
+    explain,
+    github_issues,
+    learn,
+    linear,
+    notify,
+    ops,
+    pipeline,
+    store,
+)
 from cfl.linear import ISSUE_ID, ISSUE_URL
 
 SERVER, SLACK_SERVER = linear.SERVER, notify.SLACK_SERVER
@@ -48,7 +62,7 @@ LINK_TOOLS = _tools(
     "list_issue_statuses",
 )
 SLACK_TOOLS = _tools(SLACK_SERVER, "slack_search_channels", "slack_read_channel")
-SOURCES = ("linear", "slack")
+SOURCES = ("linear", "slack", "github")
 TIMEOUT = 180
 READ_LIMIT = 50
 CLAIM = re.compile(r"cfl claim (cf-[a-z0-9][a-z0-9-]*)\b")
@@ -183,15 +197,17 @@ def developer_tag(conn, gh_login=_gh_login) -> tuple[str, str]:
 
 
 def key(source: str, selector: str | None) -> str:
-    return "linear" if source == "linear" else f"slack:{selector}"
+    return source if source in ("linear", "github") else f"slack:{selector}"
 
 
 def normalize(source: str, selector: str | None, kinds) -> tuple[str, list[str] | None]:
     """The claim's selector and kinds, checked: cf-* labels for Linear, a channel and kinds for Slack."""
     try:
-        if source == "linear":
+        if source in ("linear", "github"):
             if kinds is not None:
                 raise Misconfigured("--kinds is for slack only")
+            if source == "github":
+                return ",".join(github_issues.labels(selector)), None
             return ",".join(config.labels(selector or "")), None
         if not config.SLACK_CHANNEL.fullmatch(selector or ""):
             raise Misconfigured(f"slack needs a #channel-name or a channel id, got {selector!r}")
@@ -273,6 +289,8 @@ def run_once(conn, source, selector, kinds, ask=agents.ask, lookback_minutes=Non
 
 
 def run_claim(conn, claim: dict, ask, dry_run: bool) -> dict:
+    if claim["source"] == "github":
+        return github_issues.sync(conn, claim, dry_run)
     if claim["source"] == "linear":
         return linear_sync(conn, ask, config.labels(claim["selector"]), claim["claimant"], dry_run)
     report = {"slack": slack_sync(conn, ask, claim, dry_run)}

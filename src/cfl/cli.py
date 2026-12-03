@@ -206,7 +206,7 @@ def run_claim(args: argparse.Namespace) -> int:
         if others:
             parser.error(
                 "a selector, --timer, --kinds, --overwrite, --stop, --dry-run, --now and --lookback need a source: "
-                "linear or slack"
+                "linear, github or slack"
             )
         return _list_claims()
     if args.source == "slack" and not args.selector:
@@ -215,10 +215,10 @@ def run_claim(args: argparse.Namespace) -> int:
         parser.error("--now takes only a source, its channel and --lookback")
     if args.lookback is not None and not (args.now or args.dry_run):
         parser.error("--lookback goes with --now or --dry-run")
-    if args.lookback is not None and args.source == "linear":
+    if args.lookback is not None and args.source != "slack":
         parser.error("--lookback is for slack only")
-    if args.now and args.source == "linear" and args.selector:
-        parser.error("linear --now takes no labels: the claim's own are used")
+    if args.now and args.source != "slack" and args.selector:
+        parser.error(f"{args.source} --now takes no labels: the claim's own are used")
     if args.stop and args.dry_run or (args.stop or args.dry_run) and (args.overwrite or args.timer is not None):
         parser.error("--stop and --dry-run take neither each other, --overwrite nor --timer")
     kinds = [k.strip() for k in args.kinds.split(",") if k.strip()] if args.kinds is not None else None
@@ -290,7 +290,7 @@ def _list_claims() -> int:
             line = f"{head} every {m} min as {claim['claimant']}{_kinds(claim)} — last fired {fired_text} · last run {last}"
             print(line + (" · run requested" if store.run_requests(conn, key) else ""))
     if not claims:
-        print("no claims: every input is off (cfl claim linear | cfl claim slack #channel)")
+        print("no claims: every input is off (cfl claim linear | cfl claim github | cfl claim slack #channel)")
     return 0
 
 
@@ -464,7 +464,10 @@ def main(argv: list[str] | None = None) -> int:
         "your GitHub login, else your git email. With no arguments it lists your tag and the claims.",
     )
     p.add_argument("source", nargs="?", choices=inputs.SOURCES, help="what to claim from")
-    p.add_argument("selector", nargs="?", help="linear: extra cf-* labels (comma-separated); slack: a #channel or id")
+    p.add_argument(
+        "selector", nargs="?",
+        help="linear: extra cf-* labels; github: issue labels (comma-separated; your cf-<you> label is always one); slack: a #channel or id",
+    )
     p.add_argument("--timer", type=int, metavar="MINUTES", help="minutes between runs (default: inputs.timer_minutes)")
     p.add_argument("--kinds", help="slack only: comma-separated alert, bug, task (default: all three)")
     p.add_argument("--overwrite", action="store_true", help="replace this source's existing claim")

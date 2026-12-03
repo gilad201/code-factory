@@ -140,6 +140,9 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS linear_issue_url text;
 -- database, so this pair replaces it (Postgres's default name) and can run again.
 ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_state_check;
 ALTER TABLE tasks ADD CONSTRAINT tasks_state_check CHECK (state IN ('new', 'ready', 'running', 'waiting', 'paused', 'done', 'failed', 'stopped', 'closed'));
+-- github: an issue a `cfl claim github` took (github_issues.py). Replaces the column CHECK the same way; keep it the full list.
+ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_source_check;
+ALTER TABLE tasks ADD CONSTRAINT tasks_source_check CHECK (source IN ('text', 'linear', 'pr', 'alert', 'github'));
 
 -- The decision kinds grow here: a database made before a kind existed gets it through this pair, which
 -- replaces the column CHECK (Postgres's default name) and can run again. Keep it the full list.

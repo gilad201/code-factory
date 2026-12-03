@@ -14,7 +14,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from cfl import agents, config, db, develop, factory_md, wording, workspace
+from cfl import agents, config, db, develop, factory_md, github_issues, wording, workspace
 from cfl.step_types import Context, Result
 
 LINKS = "<!-- code-factory:links -->"
@@ -97,6 +97,15 @@ def run(ctx: Context, gh: Gh = gh, ask=agents.ask) -> Result:
     )
 
 
+def closes(ctx: Context, repo: str) -> str | None:
+    """For a task from a GitHub issue: `Fixes owner/repo#N` in a PR to that repo, so merging it closes the
+    issue; `Part of owner/repo#N` in a PR to another repo, which must not close it alone."""
+    source, ref = ctx.conn.execute("SELECT source, source_ref FROM tasks WHERE id = %s", (ctx.task_id,)).fetchone()
+    if source != "github" or not ref or not (m := github_issues.REF.fullmatch(ref)):
+        return None
+    return f"Fixes {ref}" if m["repo"].lower() == repo.lower() else f"Part of {ref}"
+
+
 def body_for(ctx: Context, repo: str, depends_on: list[str], repo_dir: Path | None = None) -> str:
     brief = develop.brief(ctx)
     task = brief["task"]
@@ -110,6 +119,8 @@ def body_for(ctx: Context, repo: str, depends_on: list[str], repo_dir: Path | No
             "</details>",
             "",
         ]
+    if issue := closes(ctx, repo):
+        lines += [issue, ""]
     if dep_prs := _dependency_prs(ctx, depends_on):
         lines += ["**Depends on:** " + ", ".join(dep_prs), ""]
     if repo_dir is not None and factory_md.override_dir(repo_dir) is not None:
