@@ -6,38 +6,44 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Added
+## [0.1.0] - Unreleased
 
-- Apache-2.0 license, NOTICE, contributing guide, security policy and code of conduct.
-- CI on GitHub Actions (lint, tests against Postgres, build) and a tag-triggered PyPI release.
-- Desktop notifications on Linux through `notify-send`.
-- Agent backends: a model setting can name the CLI that runs it, `models.develop = "codex:gpt-6-luna"` for
-  OpenAI's Codex CLI; a bare name is still Claude. For a backend without per-path rules, develop puts back
-  and refuses changes to forbidden, operator and `.claude/` paths at commit. `cfl doctor` checks each named
-  backend's CLI. See docs/agents.md.
-- Several projects in one factory: `cfl onboard --project <id>` writes a `[projects.<id>]` table beside the
-  `[project]`/`[repos]` pair (which stays a project). A task belongs to one project (`--project`, its GitHub
-  issue's repo, or classify's pick); classify, plan and the guide are scoped to it.
-- Your own pipelines: `~/.code-factory/pipelines.yaml` sets the steps per task kind and adds command steps
-  of your own, run per repo after develop (again each round), with `{changed}`, `timeout`, `on_fail` and
-  `repos`. The file is checked whole; `cfl doctor` reports it. See docs/pipelines.md.
-- GitHub Issues as an input: `cfl claim github [LABELS]` turns labelled open issues in the allowed repos into
-  tasks through `gh` alone (no model). The earliest `cfl claim` comment owns an issue, a claimed issue is
-  assigned to you, and its PR says `Fixes owner/repo#N`.
-- Postgres without Docker: `cfl up` runs the machine's own Postgres binaries in `~/.code-factory/pg/`
-  when it finds them (`state.postgres`). Docker stays an option, and existing installs stay on it.
+The first public release. Install it with `uv tool install factory-floor`; the command is `cfl`.
 
-### Changed
+### The factory
 
-- Codex runs that may edit no longer get Codex's default `/tmp` and `$TMPDIR` write access: only the
-  worktree is writable (a real run wrote outside it). `effort = "max"` reaches Codex as max.
-- Published on PyPI as `factory-floor` (`uv tool install factory-floor`). The command is still `cfl`.
+- A daemon on your machine takes tasks (a sentence, a GitHub or Linear issue, a Slack request, a PR to
+  review) through classify, plan, develop, review, checks, pr, ready and learn, and opens draft PRs.
+  It stops for a person at plan approval, review disputes and merges, and it never merges.
+- `docs/code-factory/FACTORY.md` per repo: its setup, test and lint commands, forbidden and decision
+  paths and limits. `cfl onboard`, `cfl doctor` and the `onboard-repo` skill write and check it.
+- A dashboard on 127.0.0.1:7600, and an MCP so your own Claude can operate the factory
+  (`use-code-factory` skill). The `pr-review` skill is the review step's checklist.
+- What you tell it on tasks becomes reviewed docs in the repo (`learn`), read by every later run.
 
-## [0.1.0] - 2026-12-01
+### Adjustable
 
-First version: the daemon, the pipeline (classify, plan, develop, review, checks, pr, ready, post,
-learn), FACTORY.md, the dashboard, the MCP, `cfl onboard`, `cfl doctor`, Linear and Slack inputs,
-and the `use-code-factory`, `onboard-repo` and `pr-review` skills.
+- Agent backends: a model setting names the CLI that runs it. A bare name is Claude Code, and
+  `codex:<model>` is OpenAI's Codex CLI, so one family can write the code and another review it. For a
+  backend without per-path rules, develop puts back and refuses changes to forbidden, operator and
+  `.claude/` paths at commit, and Codex runs with only the worktree writable. See docs/agents.md.
+- Your own pipelines: `~/.code-factory/pipelines.yaml` sets the steps per task kind and adds command
+  steps of your own, run per repo after develop. See docs/pipelines.md.
+- Several projects in one factory: `cfl onboard --project <id>`. A task belongs to one project, and
+  classify, plan and the guide are scoped to it.
+
+### Inputs and notifications
+
+- `cfl claim github [LABELS]`: labelled GitHub issues become tasks through `gh` alone (no model). The
+  earliest `cfl claim` comment owns an issue, and the PR says `Fixes owner/repo#N`.
+- `cfl claim linear` and `cfl claim slack`, through your claude.ai connectors.
+- Desktop notifications on macOS and Linux (`notify-send`), or Slack.
+
+### Running it
+
+- Postgres without Docker: `cfl up` runs your machine's own Postgres binaries in `~/.code-factory/pg/`
+  when it finds them. Docker and an external `CFL_DSN` work too.
+- Apache-2.0. CI on GitHub Actions (lint, tests against Postgres, build), and a tag-triggered PyPI release.
 
 [Unreleased]: https://github.com/gilad201/code-factory/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/gilad201/code-factory/releases/tag/v0.1.0

@@ -1,4 +1,4 @@
-# code-factory demo on the public splitbill repo.  Record:  vhs demo.tape
+# code-factory demo on the public factory-demo repo.  Record:  FACTORY_DEMO=~/path/to/factory-demo vhs docs/demo.tape
 # Needs: `cfl up`, factory-demo onboarded, and its main back at the bug (see the steps).
 # Creates two real tasks (a few $ of model use). The waits are hidden from the GIF.
 
@@ -13,7 +13,7 @@ Set TypingSpeed 30ms
 Set Padding 24
 
 Hide
-Type "setopt interactivecomments && cd ~/Desktop/dev/factory-demo && git pull -q && clear" Enter
+Type "setopt interactivecomments && cd ${FACTORY_DEMO:-$HOME/code/factory-demo} && git pull -q && clear" Enter
 Sleep 3s
 Show
 
