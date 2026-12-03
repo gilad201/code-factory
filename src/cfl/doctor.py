@@ -54,8 +54,23 @@ def machine(
         *_backends(run),
         _disk(home or paths.home()),
         _overrides(),
+        *_pipelines(),
     ]
     return checks
+
+
+def _pipelines() -> list[Check]:
+    """Your pipelines.yaml, when there is one: an invalid file fails, since every task it names would."""
+    from cfl import pipelines
+
+    if not pipelines.path().is_file():
+        return []
+    try:
+        mine = pipelines.load()
+    except pipelines.Invalid as error:
+        return [Check("pipelines", False, str(error))]
+    changed = sorted(k for k, v in mine.by_kind.items() if v != pipelines.DEFAULT_PIPELINES[k])
+    return [Check("pipelines", True, f"{pipelines.path()}: kinds {', '.join(changed) or 'none changed'}; your steps {', '.join(sorted(mine.steps)) or 'none'}")]
 
 
 def _postgres(run: Runner) -> list[Check]:

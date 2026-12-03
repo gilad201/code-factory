@@ -12,8 +12,8 @@ from pathlib import Path
 import psycopg
 from psycopg.rows import dict_row
 
-from cfl import config, db, store, workspace
-from cfl.pipeline import DEFAULT_PIPELINES, pipeline_for
+from cfl import config, db, pipelines, store, workspace
+from cfl.pipeline import DEFAULT_PIPELINES
 from cfl.runner import Runner, inputs_log_dir, side_log
 
 ACTIVE = ("new", "ready", "running", "waiting")
@@ -110,8 +110,8 @@ def add_tasks(conn: psycopg.Connection, items: list[dict]) -> dict:
         if kind == "pr-review" and source != "pr":
             raise Refused(PR_REVIEW_NEEDS_PR)
         skip, only = tuple(item.get("skip") or ()), tuple(item.get("only") or ())
-        if unknown := (set(skip) | set(only)) - STEP_KEYS:
-            raise Refused(f"unknown step(s) {sorted(unknown)}; steps are {sorted(STEP_KEYS)}")
+        if unknown := (set(skip) | set(only)) - (names := pipelines.step_names()):
+            raise Refused(f"unknown step(s) {sorted(unknown)}; steps are {sorted(names)}")
         repos = list(item.get("repos") or repos)
         fields = {
             "source_ref": ref,
@@ -119,7 +119,7 @@ def add_tasks(conn: psycopg.Connection, items: list[dict]) -> dict:
             "repos": repos,
             "skip": list(skip),
             "linear": bool(item.get("linear", True)),
-            "pipeline": list(pipeline_for(kind, skip, only)) if kind else [],
+            "pipeline": list(pipelines.for_kind(kind, skip, only)) if kind else [],
         }
         task_id = store.add_task(conn, text.splitlines()[0][:120], source=source, body=text, **fields)
         added.append({
@@ -519,10 +519,10 @@ def set_pipeline(
     if kind == "pr-review" and row[3] != "pr":
         raise Refused(PR_REVIEW_NEEDS_PR)
     skip_, only_ = tuple(skip if skip is not None else row[2]), tuple(only or ())
-    if unknown := (set(skip_) | set(only_)) - STEP_KEYS:
-        raise Refused(f"unknown step(s) {sorted(unknown)}; steps are {sorted(STEP_KEYS)}")
+    if unknown := (set(skip_) | set(only_)) - (names := pipelines.step_names()):
+        raise Refused(f"unknown step(s) {sorted(unknown)}; steps are {sorted(names)}")
     repos = list(repos if repos is not None else row[1])
-    pipeline = list(pipeline_for(kind, skip_, only_))
+    pipeline = list(pipelines.for_kind(kind, skip_, only_))
     conn.execute(
         "UPDATE tasks SET kind = %s, repos = %s, skip = %s, pipeline = %s, updated_at = now() WHERE id = %s",
         (kind, repos, list(skip_), pipeline, task_id),
@@ -733,10 +733,10 @@ def pipeline_drift(kind: str | None, skip: list[str] | None, stored: list[str]) 
     A task narrowed with `only` looks the same as an old one (only `skip` is stored): the note says so."""
     if kind is None or kind not in DEFAULT_PIPELINES:
         return None
-    default = list(pipeline_for(kind, tuple(skip or ())))
+    default = list(pipelines.for_kind(kind, tuple(skip or ())))
     expected_gaps = {"plan"} if kind in ("bug", "alert") else set()
     missing = [s for s in default if s not in stored and s not in expected_gaps]
-    extra = [s for s in stored if s not in DEFAULT_PIPELINES[kind]]
+    extra = [s for s in stored if s not in pipelines.load().by_kind[kind]]
     if not missing and not extra:
         return None
     return {"pipeline": stored, "default_pipeline": default, "missing_steps": missing, "extra_steps": extra}

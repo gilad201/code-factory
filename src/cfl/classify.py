@@ -10,8 +10,8 @@ a PR fails here.
 import json
 from pathlib import Path
 
-from cfl import agents, config, factory_md, linear, paths, store
-from cfl.pipeline import UNIT_STEPS, pipeline_for
+from cfl import agents, config, factory_md, linear, paths, pipelines, store
+from cfl.pipeline import UNIT_STEPS
 from cfl.step_types import Context, Result
 
 KINDS = ("bug", "feature", "chore", "alert", "pr-review")
@@ -73,7 +73,7 @@ def run(ctx: Context, ask=agents.ask, root: Path | None = None) -> Result:
         needs_plan, reason = out["needs_plan"], out["reason"]
 
     if not pipeline:
-        pipeline = list(pipeline_for(kind, tuple(skip)))
+        pipeline = list(pipelines.for_kind(kind, tuple(skip)))
         if kind in {"bug", "alert"} and not needs_plan and "plan" in pipeline:
             pipeline.remove("plan")
     no_factory_md = [r for r in repos if r in known and _published(known[r]) is None]
@@ -81,7 +81,7 @@ def run(ctx: Context, ask=agents.ask, root: Path | None = None) -> Result:
         "UPDATE tasks SET kind = %s, repos = %s, pipeline = %s, reason = %s, updated_at = now() WHERE id = %s",
         (kind, repos, pipeline, reason, ctx.task_id),
     )
-    if any(s in UNIT_STEPS for s in pipeline):
+    if any(s in UNIT_STEPS or s in pipelines.load().unit_steps for s in pipeline):
         for repo in repos:
             ctx.conn.execute(
                 "INSERT INTO units (task_id, repo) VALUES (%s, %s) ON CONFLICT (task_id, repo) DO NOTHING",

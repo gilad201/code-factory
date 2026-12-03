@@ -15,6 +15,9 @@ All notable changes to this project are documented here. The format follows
   OpenAI's Codex CLI; a bare name is still Claude. For a backend without per-path rules, develop puts back
   and refuses changes to forbidden, operator and `.claude/` paths at commit. `cfl doctor` checks each named
   backend's CLI. See docs/agents.md.
+- Your own pipelines: `~/.code-factory/pipelines.yaml` sets the steps per task kind and adds command steps
+  of your own, run per repo after develop (again each round), with `{changed}`, `timeout`, `on_fail` and
+  `repos`. The file is checked whole; `cfl doctor` reports it. See docs/pipelines.md.
 - GitHub Issues as an input: `cfl claim github [LABELS]` turns labelled open issues in the allowed repos into
   tasks through `gh` alone (no model). The earliest `cfl claim` comment owns an issue, a claimed issue is
   assigned to you, and its PR says `Fixes owner/repo#N`.
