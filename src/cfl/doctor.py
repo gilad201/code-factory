@@ -1,5 +1,6 @@
 """`cfl doctor`: what this machine (and, with --repo, a repo) needs before the factory can work."""
 
+import os
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -50,10 +51,29 @@ def machine(
             "only for repos that pin a toolchain in mise.toml: brew install mise (https://mise.jdx.dev)",
             required=False,
         ),
+        *_backends(run),
         _disk(home or paths.home()),
         _overrides(),
     ]
     return checks
+
+
+INSTALL = {"codex": "install the Codex CLI and log in (codex login)"}
+
+
+def _backends(run: Runner) -> list[Check]:
+    """The CLI of every backend other than Claude that a models.* setting in config.toml names."""
+    from cfl import agents
+
+    try:
+        file = config.load_file()
+    except config.Invalid:
+        return []  # _overrides reports a broken config.toml
+    used = sorted({agents.backend_of(str(v)) for k, v in file.items() if k.startswith("models.")} - {"claude"})
+    return [
+        _command(run, backend, f"{os.environ.get(*agents.BINARIES[backend])} --version", INSTALL.get(backend, f"install {backend}"))
+        for backend in used
+    ]
 
 
 def state(dsn: str | None = None) -> Check:

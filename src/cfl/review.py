@@ -17,7 +17,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from cfl import claude, config, develop, factory_md, instructions, workspace
+from cfl import agents, config, develop, factory_md, instructions, workspace
 from cfl.step_types import Context, Result
 
 SEVERITIES = ("blocking", "should-fix", "nit")
@@ -90,7 +90,7 @@ SCHEMA = {
 }
 
 
-def run(ctx: Context, ask=claude.ask, log=print) -> Result:
+def run(ctx: Context, ask=agents.ask, log=print) -> Result:
     repo_dir, base, about = _target(ctx, log)
     head = _git(repo_dir, "rev-parse", "HEAD").strip()
     spec = _spec(repo_dir)

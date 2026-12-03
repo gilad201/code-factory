@@ -69,6 +69,7 @@ OPEN_EXAMPLES = {"limits.run_cost_usd": "e.g. plan = 5.0", "overrides.repos": '#
 LINEAR_LABEL = re.compile(r"cf-[a-z0-9][a-z0-9-]{0,58}")
 INPUT_STATES = ("triage", "backlog", "unstarted", "started")  # Linear status types a claim picks up
 SLACK_KINDS = ("alert", "bug", "task")
+CONNECTOR_MODELS = frozenset({"models.linear", "models.inputs"})  # steps that only call claude.ai connectors
 TIMER_MAX = 1440  # minutes: a day
 LOOKBACK_MAX = 7 * 1440  # minutes: how far back one requested Slack run may read (a week)
 
@@ -101,6 +102,9 @@ def check(key: str, value) -> None:
     default = _default(key)
     if key.startswith("effort.") and value not in EFFORTS:
         raise Invalid(f"{key}: {value!r} is not one of {sorted(EFFORTS)}")
+    if key.startswith("models."):
+        _check_model(key, value)
+        return
     if key == "overrides.dir":
         if not isinstance(value, str) or (value and not Path(value).expanduser().is_absolute()):
             raise Invalid(f"overrides.dir: expected empty (~/.code-factory/overrides) or an absolute or ~ path, got {value!r}")
@@ -138,6 +142,20 @@ def check(key: str, value) -> None:
         return
     if default is not None and type(value) is not type(default):
         raise Invalid(f"{key}: expected {type(default).__name__}, got {type(value).__name__}")
+
+
+def _check_model(key: str, value) -> None:
+    """A model is a bare Claude model name or `<backend>:<model>` (agents.py)."""
+    from cfl import agents  # here, not at the top: agents loads the backends, and every module loads config
+
+    if not isinstance(value, str) or not value.strip():
+        raise Invalid(f"{key}: expected a model name such as 'sonnet' or 'codex:gpt-5.2', got {value!r}")
+    try:
+        backend = agents.backend_of(value)
+    except agents.UnknownBackend as error:
+        raise Invalid(f"{key}: {error}") from None
+    if key in CONNECTOR_MODELS and backend != "claude":
+        raise Invalid(f"{key}: {value!r} can't run this step, which reads Linear or Slack through claude.ai connectors; use a claude model")
 
 
 def get(key: str, conn=None, file: dict | None = None):

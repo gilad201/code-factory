@@ -742,3 +742,11 @@ def test_a_child_that_dies_without_a_result_is_failed_by_reap(conn, tmp_path, mo
         "SELECT state, exit_code FROM steps WHERE task_id = %s AND step = 'test-only-unbuilt'", (task_id,)
     )
     assert row.fetchone() == ("failed", 3)
+
+
+def test_the_first_claim_sync_starts_on_a_machine_booted_less_than_a_minute_ago(conn):
+    """monotonic() counts from boot: a fresh CI runner or a just-booted laptop is under 60s."""
+    spawn = Claiming()
+    run = Runner(spawn, clock=lambda: 5.0)
+    run.inputs(conn)
+    assert len(spawn.argvs) == 1

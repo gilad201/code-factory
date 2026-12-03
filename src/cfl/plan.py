@@ -11,7 +11,7 @@ operator to make on the PR. Other `.claude/` files go through develop's stage an
 
 import json
 
-from cfl import claims, claude, config, develop, factory_md, instructions, paths, workspace
+from cfl import agents, claims, config, develop, factory_md, instructions, paths, workspace
 from cfl.step_types import Context, Result
 
 TOOLS = ("Read", "Grep", "Glob")
@@ -83,7 +83,7 @@ def schema(repos: list[str]) -> dict:
     }
 
 
-def run(ctx: Context, ask=claude.ask, log=print) -> Result:
+def run(ctx: Context, ask=agents.ask, log=print) -> Result:
     title, body, kind, repos = ctx.conn.execute(
         "SELECT title, body, kind, repos FROM tasks WHERE id = %s", (ctx.task_id,)
     ).fetchone()

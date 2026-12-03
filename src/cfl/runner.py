@@ -35,13 +35,14 @@ def _child_env() -> dict:
 
 
 class Runner:
-    def __init__(self, spawn=subprocess.Popen):
+    def __init__(self, spawn=subprocess.Popen, clock=time.monotonic):
         self.spawn = spawn
+        self.clock = clock
         self.children: dict[int, subprocess.Popen] = {}
         self.explaining: dict[int, subprocess.Popen] = {}
         self.notifying: dict[int, subprocess.Popen] = {}
         self.syncing: subprocess.Popen | None = None
-        self.sync_spawned_at = 0.0
+        self.sync_spawned_at: float | None = None  # never: monotonic() counts from boot, so 0.0 would wait
 
     def busy(self) -> dict:
         """The children that are not steps and still run: explain and notify by decision, and the claim sync.
@@ -55,12 +56,14 @@ class Runner:
     def inputs(self, conn: psycopg.Connection) -> None:
         """Start `cfl claim --due` (inputs.py) in its own process: no slot, no step. One at a time, and not
         again within a minute (a broken child can't respawn every tick). A failure to start is an event."""
-        if (self.syncing is not None and self.syncing.poll() is None) or time.monotonic() - self.sync_spawned_at < 60:
+        if (self.syncing is not None and self.syncing.poll() is None) or (
+            self.sync_spawned_at is not None and self.clock() - self.sync_spawned_at < 60
+        ):
             return
         try:
             log = inputs_log_dir() / f"{time.strftime('%Y%m%d-%H%M%S')}.log"
             log.parent.mkdir(parents=True, exist_ok=True)
-            self.sync_spawned_at = time.monotonic()
+            self.sync_spawned_at = self.clock()
             with log.open("ab") as out:
                 self.syncing = self.spawn(
                     [sys.executable, "-m", "cfl.cli", "claim", "--due"], stdout=out, stderr=subprocess.STDOUT,

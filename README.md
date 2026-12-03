@@ -37,8 +37,9 @@ with a real bug and a missing feature, and a FACTORY.md ready to go.
   task gets its own worktree, and you come back to a queue of decisions and draft PRs, not to terminals.
 - **Your repo's rules, written down.** FACTORY.md says how to set up, test and lint each repo, which
   paths are off limits and which need a person. The factory proves its work with your own checks.
-- **The right model for each step.** A cheap model classifies, a strong one plans and reviews, another
-  writes the code. Every step's cost is recorded, and a budget can cap each step.
+- **The right model, and agent, for each step.** A cheap model classifies, a strong one plans and
+  reviews, another writes the code. Claude Code by default; Codex for any step you choose
+  (`models.develop = "codex:gpt-5.2"`), so one model family can review another's work ([docs/agents.md](docs/agents.md)). Every step's cost is recorded, and a budget can cap each step.
 - **Local and private.** No server, no new account: your machine, your `claude` and `gh` logins, state
   in a local Postgres.
 
@@ -46,8 +47,8 @@ with a real bug and a missing feature, and a FACTORY.md ready to go.
 
 - You want a fully autonomous agent that merges on its own. code-factory always stops for a person.
 - You need to run it for a team on a shared server. It is built for one developer's machine.
-- Your code isn't on GitHub, or you don't use Claude Code. Today it needs both (other agents and forges
-  are on the roadmap).
+- Your code isn't on GitHub, or you have no Claude Code login. Today it needs both: Codex can run
+  steps, but Claude still runs the Linear and Slack ones and is the default. Other forges are on the roadmap.
 
 ## Requirements
 
@@ -99,6 +100,8 @@ In `.claude/skills/`, to symlink into `~/.claude/skills/`:
 
 `src/cfl/`: a Python package with no server beyond your machine.
 
+- `agents.py` picks the agent CLI for each model call from the model's prefix: `claude.py` (default) or
+  `codex.py` ([docs/agents.md](docs/agents.md)).
 - `pipeline.py` decides what a task does next. It is pure: no clock, no database, no processes.
 - `daemon.py` runs the tick. Each step runs as `cfl run-step <id>` in its own process (`runner.py`).
 - `steps.py` maps step names to handlers: `classify`, `plan`, `develop`, `review`, `checks`, `pr`,
