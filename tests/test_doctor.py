@@ -1,5 +1,6 @@
 """doctor: every failure names its fix; a repo's `requires` run in the repo; optional misses only warn."""
 
+import os
 import subprocess
 
 from cfl import doctor
@@ -123,3 +124,22 @@ def test_a_checkout_behind_origin_main_reports_the_factory_md_there(tmp_path):
 
     checks = doctor.repo(tmp_path / "repo", lambda command, cwd: done(0))
     assert checks[0].ok and "on origin/main; not in your checkout yet" in checks[0].detail
+
+
+def test_a_backend_named_by_a_model_setting_must_be_installed(tmp_path):
+    from cfl import config
+
+    config.file_path().parent.mkdir(parents=True, exist_ok=True)
+    config.file_path().write_text('[models]\ndevelop = "codex:gpt-5.2"\n')
+    codex = os.environ["CFL_CODEX"]  # the sealed stub's path
+
+    def run(cmd):
+        return done(127) if cmd == f"{codex} --version" else done(0, "v1")
+
+    checks = {c.name: c for c in doctor.machine(run, tmp_path, repos={})}
+    assert not checks["codex"].ok and checks["codex"].required and "codex login" in checks["codex"].detail
+
+
+def test_no_backend_check_when_every_model_is_claude(tmp_path):
+    names = {c.name for c in doctor.machine(lambda cmd: done(0, "v1"), tmp_path, repos={})}
+    assert "codex" not in names

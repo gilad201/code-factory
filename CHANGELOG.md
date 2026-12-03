@@ -11,6 +11,10 @@ All notable changes to this project are documented here. The format follows
 - Apache-2.0 license, NOTICE, contributing guide, security policy and code of conduct.
 - CI on GitHub Actions (lint, tests against Postgres, build) and a tag-triggered PyPI release.
 - Desktop notifications on Linux through `notify-send`.
+- Agent backends: a model setting can name the CLI that runs it, `models.develop = "codex:gpt-5.2"` for
+  OpenAI's Codex CLI; a bare name is still Claude. For a backend without per-path rules, develop puts back
+  and refuses changes to forbidden, operator and `.claude/` paths at commit. `cfl doctor` checks each named
+  backend's CLI. See docs/agents.md.
 
 ### Changed
 

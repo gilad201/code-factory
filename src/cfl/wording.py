@@ -4,7 +4,7 @@
 import json
 import re
 
-from cfl import claude, config
+from cfl import agents, claude, config
 
 PREFIX = {"bug": "fix", "alert": "fix", "feature": "feat", "chore": "chore"}
 LIMIT = 72
@@ -20,7 +20,7 @@ ASKS = {
 }
 
 
-def line(conn, kind: str, what: str, about: dict, fallback: str, ask=claude.ask) -> str:
+def line(conn, kind: str, what: str, about: dict, fallback: str, ask=agents.ask) -> str:
     prefix = PREFIX.get(kind or "", "chore")
     room = LIMIT - len(prefix) - 2
     try:

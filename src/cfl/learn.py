@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from cfl import claude, config, db, develop, paths, pr, workspace
+from cfl import agents, config, db, develop, paths, pr, workspace
 from cfl.step_types import Context, Result
 
 LIMIT = 20000  # characters of one source or doc handed to the model
@@ -279,7 +279,7 @@ def _allowed(conn, repo: str) -> None:
 # The command ------------------------------------------------------------------------------------------
 
 
-def knowledge(conn, repo: str, *, again=False, dry_run=False, ask=claude.ask, gh=pr.gh, log=print) -> Learned:
+def knowledge(conn, repo: str, *, again=False, dry_run=False, ask=agents.ask, gh=pr.gh, log=print) -> Learned:
     """What the developer's Claude knows about the repo, as facts in their file, in a draft docs PR. Once per
     repo on a machine (--again overrides): a second run would find the same notes."""
     _allowed(conn, repo)
@@ -387,7 +387,7 @@ def _evidence(output: dict) -> dict:
 # The two commands, and the pipeline's step ------------------------------------------------------------
 
 
-def tasks(conn, *, repo=None, dry_run=False, ask=claude.ask, gh=pr.gh, log=print) -> list[dict]:
+def tasks(conn, *, repo=None, dry_run=False, ask=agents.ask, gh=pr.gh, log=print) -> list[dict]:
     """What people told the factory on this machine's done, failed, stopped and closed tasks (oldest first), as facts in
     the developer's file, one draft docs PR per repo. A report per repo: {repo, pr_url, facts,
     skipped_reason}. A repo that can't take a docs PR is skipped with the reason, not failed."""
@@ -399,7 +399,7 @@ def tasks(conn, *, repo=None, dry_run=False, ask=claude.ask, gh=pr.gh, log=print
     return _learn_all(conn, dev, collected, key, branch, dry_run, ask, gh, log)
 
 
-def run(ctx: Context, ask=claude.ask, gh=pr.gh, log=print) -> Result:
+def run(ctx: Context, ask=agents.ask, gh=pr.gh, log=print) -> Result:
     """The pipeline's learn step: the same, for this task only, whatever its state. Its worktree key isn't the
     task's id (workspace.remove(task_id) would delete the units' worktrees)."""
     collected = task_inputs(ctx.conn, [ctx.task_id])

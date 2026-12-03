@@ -10,7 +10,7 @@ a PR fails here.
 import json
 from pathlib import Path
 
-from cfl import claude, config, factory_md, linear, paths, store
+from cfl import agents, config, factory_md, linear, paths, store
 from cfl.pipeline import UNIT_STEPS, pipeline_for
 from cfl.step_types import Context, Result
 
@@ -40,7 +40,7 @@ def schema(repos: list[str]) -> dict:
     }
 
 
-def run(ctx: Context, ask=claude.ask, root: Path | None = None) -> Result:
+def run(ctx: Context, ask=agents.ask, root: Path | None = None) -> Result:
     task = ctx.conn.execute(
         "SELECT title, body, kind, repos, skip, pipeline, source, source_ref, linear_issue_id"
         " FROM tasks WHERE id = %s",

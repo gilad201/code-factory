@@ -7,7 +7,7 @@ import sys
 import pytest
 from conftest import git, make_repo
 
-from cfl import checks, claude, develop, factory_md, instructions, paths, steps, store, workspace
+from cfl import checks, claude, config, develop, factory_md, instructions, paths, steps, store, workspace
 from cfl.claude import Answer
 
 pytestmark = pytest.mark.pg
@@ -643,3 +643,37 @@ def test_every_part_of_a_compound_command_gets_its_own_rule():
         )
     )
     assert {"Bash(uv run *)", "Bash(pnpm test *)"} <= set(develop.bash_rules(spec))
+
+
+def test_a_codex_develop_that_writes_a_forbidden_path_is_refused_and_commits_nothing(conn, repo):
+    """Codex has no per-path rules, so the commit enforces the forbidden paths and `.claude/` afterwards."""
+    config.set_runtime(conn, "models.develop", "codex:gpt-5.2")
+    ctx = unit_ctx(conn)
+    ask, seen = coder({"src/calc.py": FIXED, "tests/test_calc.py": TEST, "migrations/002.sql": "drop table x;\n"})
+    with pytest.raises(RuntimeError, match=r"migrations/002\.sql"):
+        develop.run(ctx, ask=ask, log=lambda _: None)
+    _, kw = seen[0]
+    assert seen[0][1]["model"] == "codex:gpt-5.2"
+    assert git(kw["cwd"], "log", "--format=%H", "origin/main..HEAD") == "", "nothing committed"
+    assert not (kw["cwd"] / "migrations/002.sql").exists()
+
+
+def test_a_codex_develop_that_edits_claude_in_place_is_refused(conn, claude_repo):
+    config.set_runtime(conn, "models.develop", "codex:gpt-5.2")
+    ask, _ = coder({"src/calc.py": FIXED, ".claude/settings.json": '{"permissions": {"allow": ["Bash"]}}'})
+    with pytest.raises(RuntimeError, match=r"\.claude/settings\.json"):
+        develop.run(unit_ctx(conn), ask=ask, log=lambda _: None)
+
+
+def test_a_codex_develop_within_the_rules_commits(conn, repo):
+    config.set_runtime(conn, "models.develop", "codex:gpt-5.2")
+    ask, _ = coder({"src/calc.py": FIXED, "tests/test_calc.py": TEST})
+    assert develop.run(unit_ctx(conn), ask=ask, log=lambda _: None).output["changed"]
+
+
+def test_after_run_refused_covers_forbidden_operator_and_claude_paths():
+    assert develop.after_run_refused(["migrations/**"], {"api/schema.graphql"}) == (
+        "migrations/**",
+        "api/schema.graphql",
+        ".claude/**",
+    )

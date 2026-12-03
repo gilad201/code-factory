@@ -107,53 +107,17 @@ def ask(
     if schema:
         argv += ["--json-schema", json.dumps(schema)]
     argv.append(prompt)
-    env = {k: v for k, v in os.environ.items() if k not in {"VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME"}}
-    reply, last_raw, stopped = None, "", threading.Event()
-    with tempfile.TemporaryFile() as errors:
-        child = popen(argv, cwd=cwd, stdout=subprocess.PIPE, stderr=errors, text=True, errors="replace", env=env)
+    reply = None
 
-        def read() -> None:
-            nonlocal reply, last_raw
-            for line in child.stdout:
-                line = line.strip()
-                if stopped.is_set():
-                    return
-                if not line:
-                    continue
-                try:
-                    event = json.loads(line)
-                except json.JSONDecodeError:
-                    event = None
-                if not isinstance(event, dict):
-                    last_raw = line
-                    continue
-                if event.get("type") == "result":
-                    reply = event
-                if log:
-                    for text in event_lines(event, cwd):
-                        log(text)
+    def on_event(event: dict) -> None:
+        nonlocal reply
+        if event.get("type") == "result":
+            reply = event
+        if log:
+            for text in event_lines(event, cwd):
+                log(text)
 
-        # The pipe stays open as long as anything the child started holds it, so the end of the output is
-        # not the end of the wait: the reader is a thread, and the deadline is joined against it.
-        reader = threading.Thread(target=read, daemon=True)
-        reader.start()
-        deadline = time.monotonic() + timeout
-        timed_out = False
-        try:
-            reader.join(timeout)
-            try:
-                if not reader.is_alive():
-                    child.wait(timeout=max(0.0, deadline - time.monotonic()))
-            except subprocess.TimeoutExpired:
-                pass
-            timed_out = reader.is_alive() or child.poll() is None
-        finally:
-            stopped.set()
-            if child.poll() is None:
-                child.kill()
-            code = child.wait()
-        errors.seek(0)
-        stderr = errors.read().decode(errors="replace")
+    code, stderr, last_raw, timed_out = stream(argv, cwd=cwd, timeout=timeout, popen=popen, on_event=on_event)
     if timed_out:
         raise ClaudeFailed(f"claude -p took over {timeout}s")
     if reply is None:
@@ -182,6 +146,66 @@ def ask(
             for d in reply.get("permission_denials") or []
         ),
     )
+
+
+def child_env() -> dict[str, str]:
+    """The environment for an agent CLI: ours, without this tool's own virtualenv."""
+    return {k: v for k, v in os.environ.items() if k not in {"VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME"}}
+
+
+def stream(
+    argv: list[str],
+    *,
+    cwd: Path | None,
+    timeout: int,
+    popen: Popen,
+    on_event: Callable[[dict], None],
+) -> tuple[int, str, str, bool]:
+    """Run an agent CLI that prints one JSON event per line, calling `on_event` for each, under a deadline.
+    Returns (exit code, stderr, the last line that wasn't a JSON object, timed out). Shared by every backend."""
+    last_raw, stopped = "", threading.Event()
+    with tempfile.TemporaryFile() as errors:
+        child = popen(argv, cwd=cwd, stdout=subprocess.PIPE, stderr=errors, text=True, errors="replace", env=child_env())
+
+        def read() -> None:
+            nonlocal last_raw
+            for line in child.stdout:
+                line = line.strip()
+                if stopped.is_set():
+                    return
+                if not line:
+                    continue
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    event = None
+                if not isinstance(event, dict):
+                    last_raw = line
+                    continue
+                on_event(event)
+
+        # The pipe stays open as long as anything the child started holds it, so the end of the output is
+        # not the end of the wait: the reader is a thread, and the deadline is joined against it.
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        deadline = time.monotonic() + timeout
+        timed_out = False
+        try:
+            reader.join(timeout)
+            try:
+                if not reader.is_alive():
+                    child.wait(timeout=max(0.0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                pass
+            timed_out = reader.is_alive() or child.poll() is None
+        finally:
+            stopped.set()
+            if child.poll() is None:
+                child.kill()
+            code = child.wait()
+        errors.seek(0)
+        stderr = errors.read().decode(errors="replace")
+    return code, stderr, last_raw, timed_out
 
 
 def event_lines(event: dict, cwd: Path | None = None) -> list[str]:
