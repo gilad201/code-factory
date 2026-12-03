@@ -21,6 +21,7 @@ def sealed(tmp_path_factory, monkeypatch):
     stub.write_text("#!/bin/sh\necho 'tests never call a model' >&2\nexit 99\n")
     stub.chmod(0o755)
     monkeypatch.setenv("CFL_CLAUDE", str(stub))
+    monkeypatch.setenv("CFL_CODEX", str(stub))
     osascript = sealed_dir / "osascript"
     osascript.write_text("#!/bin/sh\necho 'tests never notify' >&2\nexit 99\n")
     osascript.chmod(0o755)

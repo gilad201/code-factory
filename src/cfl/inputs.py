@@ -29,7 +29,7 @@ import re
 import subprocess
 import time
 
-from cfl import claude, config, db, explain, learn, linear, notify, ops, pipeline, store
+from cfl import agents, claude, config, db, explain, learn, linear, notify, ops, pipeline, store
 from cfl.linear import ISSUE_ID, ISSUE_URL
 
 SERVER, SLACK_SERVER = linear.SERVER, notify.SLACK_SERVER
@@ -235,7 +235,7 @@ def stop_claim(conn, source, selector) -> None:
         db.event(conn, "input_claim_stopped", key=name, source=source)
 
 
-def run_due(conn=None, ask=claude.ask) -> dict:
+def run_due(conn=None, ask=agents.ask) -> dict:
     """Run each claim whose timer is due, in key order: {key: report}. One failing never stops the others."""
     own = conn is None
     conn = conn or db.connect()
@@ -260,7 +260,7 @@ def run_due(conn=None, ask=claude.ask) -> dict:
             conn.close()
 
 
-def run_once(conn, source, selector, kinds, ask=claude.ask, lookback_minutes=None) -> dict:
+def run_once(conn, source, selector, kinds, ask=agents.ask, lookback_minutes=None) -> dict:
     """`cfl claim <source> [selector] --dry-run`: one read-only run, claimed or not. Writes nothing."""
     if lookback_minutes is not None and source != "slack":
         raise Misconfigured("--lookback is for slack only")

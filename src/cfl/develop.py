@@ -34,7 +34,7 @@ from pathlib import Path
 
 import yaml
 
-from cfl import claude, config, factory_md, instructions, wording, workspace
+from cfl import agents, config, factory_md, instructions, wording, workspace
 from cfl.step_types import Context, Result
 
 BASE_TOOLS = (
@@ -78,7 +78,7 @@ SCHEMA = {
 }
 
 
-def run(ctx: Context, ask=claude.ask, log=print) -> Result:
+def run(ctx: Context, ask=agents.ask, log=print) -> Result:
     ws = workspace.for_unit(ctx.conn, ctx.unit_id, log)
     refuse = _override_forbidden(ws.repo_dir)
     if approved := _approved_claude_edits(ctx):
@@ -88,10 +88,13 @@ def run(ctx: Context, ask=claude.ask, log=print) -> Result:
     if the_brief.get("merge_conflict"):
         _start_merge(ws.repo_dir, the_brief["merge_conflict"]["base"])
     stage = _stage_claude(ws)  # after the merge: a `.claude/` file in conflict is staged with its markers
+    model = config.model_for(ctx.conn, ctx.task_id, "develop")
+    if not agents.enforces_rules(model):
+        refuse = (*refuse, *after_run_refused(ws.spec.forbidden_paths, operator_paths(the_brief)))
     try:
         answer = ask(
             _prompt(the_brief, ws),
-            model=config.model_for(ctx.conn, ctx.task_id, "develop"),
+            model=model,
             minimal=False,
             cwd=ws.repo_dir,
             tools=("Read", "Grep", "Glob", "Edit", "Write", "Bash"),
@@ -123,6 +126,14 @@ def run(ctx: Context, ask=claude.ask, log=print) -> Result:
     out["instructions_from"] = sources
     out["denied_commands"] = list(answer.denied)
     return Result(out, answer.model, answer.cost_usd, answer.tokens_in, answer.tokens_out)
+
+
+def after_run_refused(forbidden, operator: set[str]) -> tuple[str, ...]:
+    """For a backend without per-path rules (agents.enforces_rules): what the run may have changed but the
+    commit refuses, putting it back and failing the step. The forbidden and the operator's paths, and
+    `.claude/` itself, which is only changed through the stage and the developer's approval."""
+    globs = [factory_md.normalise(g) for g in (*forbidden, *sorted(operator))]
+    return tuple(dict.fromkeys((*globs, ".claude/**")))
 
 
 def _disallowed(forbidden, operator: set[str]) -> tuple[str, ...]:

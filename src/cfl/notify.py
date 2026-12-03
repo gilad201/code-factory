@@ -8,7 +8,7 @@ import os
 import subprocess
 import sys
 
-from cfl import claude, config, db, paths, store
+from cfl import agents, claude, config, db, paths, store
 
 SLACK_SERVER = "mcp__claude_ai_Slack"
 DM_TOOLS = (SLACK_SERVER + "__slack_read_user_profile", SLACK_SERVER + "__slack_send_message")
@@ -94,7 +94,7 @@ def slack_text(task_id: str, title: str, kind: str, question: str) -> str:
     return line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def slack(conn, text: str, channel: str, ask=claude.ask) -> claude.Answer:
+def slack(conn, text: str, channel: str, ask=agents.ask) -> claude.Answer:
     """`channel` is '' (a DM to the developer) or the setting's value."""
     answer = ask(
         json.dumps({"message": text, "channel": channel or None}),
@@ -109,7 +109,7 @@ def slack(conn, text: str, channel: str, ask=claude.ask) -> claude.Answer:
     return answer
 
 
-def run(decision_id: int, conn=None, ask=claude.ask, run=subprocess.run) -> int:
+def run(decision_id: int, conn=None, ask=agents.ask, run=subprocess.run) -> int:
     """The child's side: announce the decision, or write that it failed. Exit code 0 in every case."""
     own = conn is None
     conn = conn or db.connect()

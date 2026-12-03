@@ -14,7 +14,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from cfl import claude, config, db, develop, factory_md, wording, workspace
+from cfl import agents, config, db, develop, factory_md, wording, workspace
 from cfl.step_types import Context, Result
 
 LINKS = "<!-- code-factory:links -->"
@@ -27,7 +27,7 @@ def gh(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
     return subprocess.run(["gh", *args], cwd=cwd, capture_output=True, text=True, check=False, timeout=120)
 
 
-def run(ctx: Context, gh: Gh = gh, ask=claude.ask) -> Result:
+def run(ctx: Context, gh: Gh = gh, ask=agents.ask) -> Result:
     repo, branch, depends_on = ctx.conn.execute(
         "SELECT repo, branch, depends_on FROM units WHERE id = %s", (ctx.unit_id,)
     ).fetchone()
@@ -206,7 +206,7 @@ def _runs(ctx: Context) -> list[str]:
     return [*out, f"| **total** | | | | **${total:.2f}** |", "", "</details>", ""]
 
 
-def title_for(ctx: Context, ask=claude.ask) -> str:
+def title_for(ctx: Context, ask=agents.ask) -> str:
     kind, title = ctx.conn.execute("SELECT kind, title FROM tasks WHERE id = %s", (ctx.task_id,)).fetchone()
     brief = develop.brief(ctx)
     about = {"task": brief["task"]["text"] or title, "goal": brief.get("goal", "")}

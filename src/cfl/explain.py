@@ -5,7 +5,7 @@ The wording rules come from `explain.style` (adhd, plain or a rules file), becau
 import json
 from pathlib import Path
 
-from cfl import claude, config, db, store
+from cfl import agents, claude, config, db, store
 
 STEP_OUTPUT_CHARS = 30000
 _SHORT = {"type": "array", "maxItems": 3, "items": {"type": "string", "maxLength": 200}}
@@ -109,7 +109,7 @@ def system_for(style: str) -> str:
 
 
 def explain(
-    kind: str, question: str, options: list, step_output, model: str, ask=claude.ask, style: str = "adhd"
+    kind: str, question: str, options: list, step_output, model: str, ask=agents.ask, style: str = "adhd"
 ) -> tuple[dict, claude.Answer]:
     system = system_for(style)  # before the call: an unreadable rules file costs nothing
     out = json.dumps(step_output)
@@ -144,7 +144,7 @@ def explain(
     return explanation, answer
 
 
-def run(decision_id: int, conn=None, ask=claude.ask) -> int:
+def run(decision_id: int, conn=None, ask=agents.ask) -> int:
     """The child's side: write the explanation, or that it failed. Exit code 0 in every case."""
     own = conn is None
     conn = conn or db.connect()

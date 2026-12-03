@@ -16,7 +16,7 @@ import re
 
 from psycopg.rows import dict_row
 
-from cfl import claude, config, db, pipeline, store
+from cfl import agents, claude, config, db, pipeline, store
 from cfl.step_types import Context, Result
 
 SERVER = "mcp__claude_ai_Linear"
@@ -83,7 +83,7 @@ class NoTeam(RuntimeError):
     """Sync has no team to open an issue in."""
 
 
-def fetch(conn, task_id: str, ref: str, ask=claude.ask) -> tuple[dict, claude.Answer]:
+def fetch(conn, task_id: str, ref: str, ask=agents.ask) -> tuple[dict, claude.Answer]:
     """The ticket `ref` (an id like ENG-123), as Linear has it."""
     answer = ask(
         json.dumps({"issue": ref}),
@@ -152,7 +152,7 @@ def close_comment(task_id: str, closed: dict) -> str:
     return text
 
 
-def run(ctx: Context, ask=claude.ask) -> Result:
+def run(ctx: Context, ask=agents.ask) -> Result:
     """The `linear` step: open the task's issue if it has none, post the steps that ended since the last
     sync, and move the issue to the status its task state maps to."""
     conn = ctx.conn
