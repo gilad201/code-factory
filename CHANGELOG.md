@@ -11,7 +11,7 @@ All notable changes to this project are documented here. The format follows
 - Apache-2.0 license, NOTICE, contributing guide, security policy and code of conduct.
 - CI on GitHub Actions (lint, tests against Postgres, build) and a tag-triggered PyPI release.
 - Desktop notifications on Linux through `notify-send`.
-- Agent backends: a model setting can name the CLI that runs it, `models.develop = "codex:gpt-5.2"` for
+- Agent backends: a model setting can name the CLI that runs it, `models.develop = "codex:gpt-6-luna"` for
   OpenAI's Codex CLI; a bare name is still Claude. For a backend without per-path rules, develop puts back
   and refuses changes to forbidden, operator and `.claude/` paths at commit. `cfl doctor` checks each named
   backend's CLI. See docs/agents.md.
@@ -20,6 +20,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Codex runs that may edit no longer get Codex's default `/tmp` and `$TMPDIR` write access: only the
+  worktree is writable (a real run wrote outside it). `effort = "max"` reaches Codex as max.
 - Published on PyPI as `factory-floor` (`uv tool install factory-floor`). The command is still `cfl`.
 
 ## [0.1.0] - 2026-12-01

@@ -4,7 +4,7 @@ A model setting is `<backend>:<model>` or a bare model name, which means Claude:
 
     models.develop = "sonnet"            # claude -p --model sonnet
     models.review  = "claude:opus"       # the same, spelled out
-    models.develop = "codex:gpt-5.2"     # codex exec --model gpt-5.2
+    models.develop = "codex:gpt-6-luna"     # codex exec --model gpt-6-luna
 
 Every step calls `agents.ask` with claude.ask's arguments and gets a claude.Answer back. A backend that
 can't keep a call's promise refuses it rather than run it without: connector calls (Linear, Slack) need

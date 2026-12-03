@@ -1,10 +1,13 @@
 """`codex exec`: a model call through OpenAI's Codex CLI, under the developer's own Codex login.
 
-Chosen per step with a `codex:` model, e.g. `models.develop = "codex:gpt-5.2"` (agents.py). It takes
+Chosen per step with a `codex:` model, e.g. `models.develop = "codex:gpt-6-luna"` (agents.py; your
+account's models: `codex debug models`). It takes
 the same arguments as `claude.ask` and returns the same Answer, with these differences:
 
 - No per-path or per-command permission rules. A call that may edit (its tools include Edit or Write and
-  it isn't a plan) runs in Codex's `workspace-write` sandbox; every other call runs `read-only`. The
+  it isn't a plan) runs in Codex's `workspace-write` sandbox with /tmp and $TMPDIR taken out of it, so
+  only the worktree is writable; every other call runs `read-only`. The repo's own tests often can't
+  run inside it (a tool's cache outside the worktree); the checks step runs them afterwards, outside. The
   allowed and disallowed tool rules can't be enforced inside the run, so develop enforces the
   forbidden and decision paths on the diff afterwards (agents.enforces_rules).
 - No claude.ai connectors: Linear and Slack calls need the claude backend (agents.ask refuses them).
@@ -29,7 +32,10 @@ from pathlib import Path
 from cfl import claude, redact
 
 WRITE_TOOLS = {"Edit", "Write", "NotebookEdit"}
-EFFORTS = {"low": "low", "medium": "medium", "high": "high", "max": "xhigh", "xhigh": "xhigh"}
+EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max"})  # config.EFFORTS; Codex takes each as is
+# workspace-write also lets a run write /tmp and $TMPDIR by default; a real run wrote outside its worktree
+# through them. With these, only the worktree is writable (checked against codex-cli 0.173.0).
+STRICT_WRITE = ("-c", "sandbox_workspace_write.exclude_slash_tmp=true", "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true")
 
 
 class CodexFailed(claude.ClaudeFailed):
@@ -133,10 +139,12 @@ def ask(
         "--model",
         model,
     ]
+    if argv[argv.index("--sandbox") + 1] == "workspace-write":
+        argv += STRICT_WRITE
     if cwd:
         argv += ["--cd", str(cwd)]
-    if effort and effort in EFFORTS:
-        argv += ["-c", f"model_reasoning_effort={EFFORTS[effort]}"]
+    if effort in EFFORTS:
+        argv += ["-c", f"model_reasoning_effort={effort}"]
     message, usage, failure = None, {}, None
 
     def on_event(event: dict) -> None:
