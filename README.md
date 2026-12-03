@@ -1,5 +1,10 @@
 # code-factory
 
+[![CI](https://github.com/gilad201/code-factory/actions/workflows/ci.yml/badge.svg)](https://github.com/gilad201/code-factory/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+![Python 3.14](https://img.shields.io/badge/python-3.14-blue.svg)
+![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
+
 A local code factory for one software project. It takes a task (a sentence, a Linear issue, a PR to
 review), plans it, writes the code, reviews it, runs the repo's own checks and opens a draft PR. It
 runs on your machine under your own Claude Code and `gh` logins, and it stops and asks you wherever a
@@ -17,10 +22,34 @@ task → classify → plan → (you approve) → develop ⇄ review → checks �
 
 **Start here: [docs/SETUP.md](docs/SETUP.md)**, the walkthrough from install to your first PR.
 
+## Why code-factory
+
+- **Many tasks at once, without the babysitting.** Hand it a batch of tasks and do other work. Each
+  task gets its own worktree, and you come back to a queue of decisions and draft PRs, not to terminals.
+- **Your repo's rules, written down.** FACTORY.md says how to set up, test and lint each repo, which
+  paths are off limits and which need a person. The factory proves its work with your own checks.
+- **The right model for each step.** A cheap model classifies, a strong one plans and reviews, another
+  writes the code. Every step's cost is recorded, and a budget can cap each step.
+- **Local and private.** No server, no new account: your machine, your `claude` and `gh` logins, state
+  in a local Postgres.
+
+## When not to use it
+
+- You want a fully autonomous agent that merges on its own. code-factory always stops for a person.
+- You need to run it for a team on a shared server. It is built for one developer's machine.
+- Your code isn't on GitHub, or you don't use Claude Code. Today it needs both (other agents and forges
+  are on the roadmap).
+
+## Requirements
+
+macOS or Linux, [Claude Code](https://claude.com/claude-code) (`claude`, logged in),
+[GitHub CLI](https://cli.github.com) (`gh`, logged in), [uv](https://docs.astral.sh/uv/) and Docker.
+`cfl doctor` checks Docker, `claude`, `gh` and git.
+
 ## Quick start
 
 ```sh
-uv tool install --editable .                             # the cfl command, from this checkout
+uv tool install git+https://github.com/gilad201/code-factory   # the cfl command (or --editable . from a checkout)
 cfl onboard                                              # your project's folder, repos, name
 cfl onboard --scaffold --yes                             # a starting FACTORY.md where a repo has none
 cfl up                                                   # Postgres in docker, the daemon, the dashboard
@@ -79,6 +108,11 @@ uv run pytest -q                                         # the pg tests need `cf
 uv run --group lint ruff check .
 ```
 
-## Status
+## Contributing
 
-Private for now; no licence has been chosen yet.
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md); report security issues
+as [SECURITY.md](SECURITY.md) says. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[Apache License 2.0](LICENSE). Copyright 2026 Gilad Wein. Third-party notices are in [NOTICE](NOTICE).

@@ -1,0 +1,35 @@
+name: Bug report
+description: Something the factory did wrong, or a command that failed
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: The command or task, the step it failed in (classify, plan, develop, review, checks, pr…), and the task's events if you have them (`cfl status`, the dashboard).
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`cfl doctor` output"
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: "0.1.0, or the output of git rev-parse --short HEAD"
+  - type: dropdown
+    id: os
+    attributes:
+      label: OS
+      options: [macOS, Linux, Other]
+  - type: markdown
+    attributes:
+      value: "Remove secrets and private code from logs before posting. Security issues go through [SECURITY.md](../blob/main/SECURITY.md), not here."

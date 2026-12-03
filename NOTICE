@@ -1,0 +1,9 @@
+code-factory
+Copyright 2026 Gilad Wein (porhack)
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It includes third-party software:
+
+- idiomorph (src/cfl/static/idiomorph.min.js), Zero-Clause BSD,
+  see src/cfl/static/idiomorph.LICENSE.

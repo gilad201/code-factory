@@ -250,7 +250,7 @@ cfl close <id> --reason <why>                            # a failed or paused ta
   - `concurrency.total` and `concurrency.per_repo`: how many steps run at once.
   - `limits.cycles`: review rounds before `review_dispute`. `limits.run_cost_usd.<step>`: a cost cap per step.
   - `pr.ready_after_review`: whether the factory marks its PR ready (otherwise it stays a draft).
-  - `notify.enabled`, `notify.via` (`desktop` or `slack`), `notify.slack_channel`.
+  - `notify.enabled`, `notify.via` (`desktop`: osascript on macOS, notify-send on Linux; or `slack`), `notify.slack_channel`.
   - `explain.style`: how decision explanations are written: `adhd` (default), `plain`, or your own rules file.
 - **Per task**, through `add_tasks` or `set_pipeline`: `kind`, `repos`, `skip`, `only`,
   `linear: false`. From a terminal, a plan and nothing else:

@@ -38,7 +38,7 @@ class FakeAsk:
 
 def test_a_desktop_notification_names_the_task_and_decision_and_links_the_dashboard():
     fake = FakeRun()
-    notify.desktop(*notify.message("t-abc", "Fix X", "plan_approval", "Approve this plan?"), run=fake)
+    notify.desktop(*notify.message("t-abc", "Fix X", "plan_approval", "Approve this plan?"), run=fake, platform="darwin")
     ((argv, kwargs),) = fake.calls
     assert argv[0] == os.environ["CFL_OSASCRIPT"]
     lines = [argv[i + 1] for i, part in enumerate(argv) if part == "-e"]
@@ -52,7 +52,7 @@ def test_a_desktop_notification_names_the_task_and_decision_and_links_the_dashbo
 def test_task_text_never_becomes_applescript():
     fake = FakeRun()
     title = 'x" & (do shell script "id") & "'
-    notify.desktop(*notify.message("t-abc", title, "plan_approval", "Approve?"), run=fake)
+    notify.desktop(*notify.message("t-abc", title, "plan_approval", "Approve?"), run=fake, platform="darwin")
     ((argv, _),) = fake.calls
     for i, part in enumerate(argv):
         if part == "-e":
@@ -68,21 +68,39 @@ def test_a_long_title_and_question_are_cut():
     assert body.endswith(URL)
 
 
+def test_on_linux_a_desktop_notification_goes_through_notify_send():
+    fake = FakeRun()
+    title = "--icon=/etc/passwd"
+    notify.desktop(*notify.message("t-abc", title, "plan_approval", "Approve this plan?"), run=fake, platform="linux")
+    ((argv, kwargs),) = fake.calls
+    assert argv[0] == os.environ["CFL_NOTIFY_SEND"]
+    texts = argv[argv.index("--") + 1 :]
+    assert texts[0] == "code factory: decision needed"
+    for text in ("t-abc", title, "plan_approval", URL):
+        assert text in texts[1]
+    assert kwargs["timeout"] == notify.OSASCRIPT_TIMEOUT
+
+
+PLATFORMS = ["darwin", "linux"]
+
+
+@pytest.mark.parametrize("platform", PLATFORMS)
 @pytest.mark.parametrize("failure", [FileNotFoundError(), subprocess.TimeoutExpired("osascript", 10)])
-def test_a_desktop_that_cannot_notify_raises_notify_failed(failure):
+def test_a_desktop_that_cannot_notify_raises_notify_failed(failure, platform):
     def broken(argv, **kwargs):
         raise failure
 
     with pytest.raises(notify.NotifyFailed):
-        notify.desktop("h", "s", "b", run=broken)
+        notify.desktop("h", "s", "b", run=broken, platform=platform)
 
 
-def test_a_non_zero_osascript_raises_notify_failed_with_its_stderr():
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_a_non_zero_exit_raises_notify_failed_with_its_stderr(platform):
     def refused(argv, **kwargs):
         return subprocess.CompletedProcess(argv, 1, "", "not allowed")
 
     with pytest.raises(notify.NotifyFailed, match="not allowed"):
-        notify.desktop("h", "s", "b", run=refused)
+        notify.desktop("h", "s", "b", run=refused, platform=platform)
 
 
 def test_slack_dms_me_by_default_and_posts_to_a_channel_when_set():

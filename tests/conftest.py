@@ -25,6 +25,7 @@ def sealed(tmp_path_factory, monkeypatch):
     osascript.write_text("#!/bin/sh\necho 'tests never notify' >&2\nexit 99\n")
     osascript.chmod(0o755)
     monkeypatch.setenv("CFL_OSASCRIPT", str(osascript))
+    monkeypatch.setenv("CFL_NOTIFY_SEND", str(osascript))  # the same stub on Linux
     monkeypatch.setenv("CFL_REPOS_ROOT", str(sealed_dir / "repos"))
     monkeypatch.setenv("CFL_HOME", str(sealed_dir / "home"))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(sealed_dir / "claude-config"))  # not the developer's memory
