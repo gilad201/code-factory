@@ -53,8 +53,9 @@ with a real bug and a missing feature, and a FACTORY.md ready to go.
 ## Requirements
 
 macOS or Linux, [Claude Code](https://claude.com/claude-code) (`claude`, logged in),
-[GitHub CLI](https://cli.github.com) (`gh`, logged in), [uv](https://docs.astral.sh/uv/) and Docker.
-`cfl doctor` checks Docker, `claude`, `gh` and git.
+[GitHub CLI](https://cli.github.com) (`gh`, logged in), [uv](https://docs.astral.sh/uv/), and Postgres
+(`brew install postgresql@17` or `apt install postgresql`; cfl runs its own server, no setup) or Docker.
+`cfl doctor` checks Postgres, `claude`, `gh` and git.
 
 ## Quick start
 
@@ -62,7 +63,7 @@ macOS or Linux, [Claude Code](https://claude.com/claude-code) (`claude`, logged 
 uv tool install factory-floor                            # the cfl command (or --editable . from a checkout)
 cfl onboard                                              # your project's folder, repos, name
 cfl onboard --scaffold --yes                             # a starting FACTORY.md where a repo has none
-cfl up                                                   # Postgres in docker, the daemon, the dashboard
+cfl up                                                   # Postgres (local or Docker), the daemon, the dashboard
 claude mcp add --scope user cfl -- cfl mcp               # let your Claude operate it
 cfl add "add CSV export to the reports page"             # or ask your Claude
 ```

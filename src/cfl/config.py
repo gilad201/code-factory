@@ -59,9 +59,13 @@ DEFAULTS: dict = {
     # style: "adhd" (default), "plain" (the prompt before styles) or an absolute or ~ path to your own rules file
     "explain": {"style": "adhd"},
     "paused": False,
+    # postgres: where cfl's state runs (pg.py). auto: chosen on the first `cfl up` and kept; local: the
+    # machine's Postgres binaries, no Docker; docker: the compose.yaml container. Read from config.toml only.
+    "state": {"postgres": "auto"},
 }
 EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max"})
 NOTIFY = frozenset({"desktop", "slack"})
+POSTGRES = ("auto", "local", "docker")
 LEGACY_NOTIFY = frozenset({"desktop", "slack", "none"})  # the old `notify = "..."` string
 SLACK_CHANNEL = re.compile(r"#[a-z0-9][a-z0-9._-]{0,79}|[CG][A-Z0-9]{8,}")
 OPEN_TABLES = frozenset({"limits.run_cost_usd", "overrides.repos"})  # step -> cap; repo folder name -> folder
@@ -102,6 +106,8 @@ def check(key: str, value) -> None:
     default = _default(key)
     if key.startswith("effort.") and value not in EFFORTS:
         raise Invalid(f"{key}: {value!r} is not one of {sorted(EFFORTS)}")
+    if key == "state.postgres" and value not in POSTGRES:
+        raise Invalid(f"state.postgres: {value!r} is not one of {list(POSTGRES)}")
     if key.startswith("models."):
         _check_model(key, value)
         return
@@ -185,6 +191,8 @@ def effective(conn=None) -> dict:
 def set_runtime(conn, key: str, value) -> None:
     if key == "overrides" or key.startswith("overrides."):
         raise Invalid("overrides.* is read from config.toml only: every step reads it without the runtime settings")
+    if key == "state" or key.startswith("state."):
+        raise Invalid("state.* is read from config.toml only: it says where the runtime settings themselves are kept")
     check(key, value)
     conn.execute(
         "INSERT INTO config (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value,"

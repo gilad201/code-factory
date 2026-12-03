@@ -22,6 +22,8 @@ def sealed(tmp_path_factory, monkeypatch):
     stub.chmod(0o755)
     monkeypatch.setenv("CFL_CLAUDE", str(stub))
     monkeypatch.setenv("CFL_CODEX", str(stub))
+    monkeypatch.setenv("CFL_PG_BIN", str(sealed_dir / "no-postgres"))  # never the machine's binaries
+    monkeypatch.delenv("CFL_DSN", raising=False)
     osascript = sealed_dir / "osascript"
     osascript.write_text("#!/bin/sh\necho 'tests never notify' >&2\nexit 99\n")
     osascript.chmod(0o755)

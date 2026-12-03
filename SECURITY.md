@@ -33,5 +33,5 @@ Especially welcome:
 - Agents run as your user, in a git worktree per task. A worktree is **not a sandbox**: an agent with
   shell tools can do what you can. Restrict tools and paths in each repo's FACTORY.md, and only
   onboard repos you trust.
-- Postgres and the dashboard listen on 127.0.0.1 only. The Postgres password in `compose.yaml` is a
-  local default. Don't expose that port.
+- Postgres and the dashboard listen on 127.0.0.1 only. The Postgres password (`cfl`, in `compose.yaml`
+  and the local server's `~/.code-factory/pg/`) is a local default. Don't expose that port.
