@@ -20,7 +20,7 @@ import re
 import subprocess
 from collections.abc import Callable
 
-from cfl import config, db, paths, store
+from cfl import config, db, projects, store
 
 REF = re.compile(r"(?P<repo>[\w.-]+/[\w.-]+)#(?P<number>\d+)")
 LABEL = re.compile(r"[\w][\w .:/+-]{0,49}")  # GitHub allows almost anything; this keeps argv and logs sane
@@ -55,7 +55,7 @@ def labels(text: str | None) -> list[str]:
 
 
 def watched_repos(conn) -> list[str]:
-    return list(config.get("repos.allow", conn)) or sorted(paths.known_repos())
+    return projects.watched(conn)
 
 
 def list_issues(gh: Gh, repos: list[str], wanted: list[str]) -> dict[str, dict]:

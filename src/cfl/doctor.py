@@ -54,9 +54,27 @@ def machine(
         *_backends(run),
         _disk(home or paths.home()),
         _overrides(),
+        *_projects(),
         *_pipelines(),
     ]
     return checks
+
+
+def _projects() -> list[Check]:
+    """Each project and its repos, when there is more than one; a repo in two projects, or a missing root, fails."""
+    from cfl import projects
+
+    try:
+        every = projects.all_projects()
+        problems = projects.validate()
+    except config.Invalid as error:
+        return [Check("projects", False, str(error))]
+    if problems:
+        return [Check("projects", False, "; ".join(problems))]
+    if len(every) < 2:
+        return []
+    shown = "; ".join(f"{p.id} ({len(p.known_repos())} repos, {p.root})" for p in every.values())
+    return [Check("projects", True, shown)]
 
 
 def _pipelines() -> list[Check]:

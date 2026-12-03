@@ -24,6 +24,7 @@ from cfl import (
     overrides,
     paths,
     pg,
+    projects,
     restart,
     runner,
     store,
@@ -121,7 +122,14 @@ def run_override(args: argparse.Namespace) -> int:
 
 def add(args: argparse.Namespace) -> int:
     with db.connect() as conn:
-        task_id = store.add_task(conn, args.title, pipeline=args.pipeline.split(",") if args.pipeline else [])
+        fields = {"pipeline": args.pipeline.split(",") if args.pipeline else []}
+        if args.project:
+            try:
+                fields["project"] = projects.get(args.project).id
+            except config.Invalid as error:
+                print(f"cfl: {error}", file=sys.stderr)
+                return 1
+        task_id = store.add_task(conn, args.title, **fields)
     print(task_id)
     return 0
 
@@ -137,12 +145,17 @@ def status(args: argparse.Namespace) -> int:
     states = list(dict.fromkeys(s for group in args.state for s in group)) if args.state else None
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT id, state, coalesce(reason, ''), title FROM tasks"
+            "SELECT id, state, coalesce(reason, ''), title, project FROM tasks"
             " WHERE %(states)s::text[] IS NULL OR state = ANY(%(states)s) ORDER BY created_at DESC LIMIT %(limit)s",
             {"states": states, "limit": ops.STATUS_LIMIT},
         ).fetchall()
-        for task_id, state, reason, title in rows:
-            print(f"{task_id}  {state:<8} {title[:60]}  {reason[:60]}")
+        try:
+            several = len(projects.all_projects()) > 1
+        except config.Invalid:
+            several = False
+        for task_id, state, reason, title, project in rows:
+            where = f"[{project or '?'}] " if several else ""
+            print(f"{task_id}  {state:<8} {where}{title[:60]}  {reason[:60]}")
         if not rows and states:
             print("no tasks that are " + ", ".join(states))
         print(restart.status_line(conn, _daemon_pid()))
@@ -316,6 +329,7 @@ def run_onboard(args: argparse.Namespace) -> int:
             args.dry_run,
             ask=None if args.yes else onboard.interactive_ask(),
             guide=args.guide,
+            project=args.project,
         )
     except (onboard.Refused, config.Invalid) as error:
         print(f"cfl: {error}", file=sys.stderr)
@@ -413,6 +427,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("add", help="add a task from text (the MCP's add_tasks is the real way)")
     p.add_argument("title")
     p.add_argument("--pipeline", help="comma-separated steps after classify; classify sets it otherwise")
+    p.add_argument("--project", help="the project it is for (an id from cfl doctor); classify picks one otherwise")
     p.set_defaults(func=add)
     p = sub.add_parser("status", help="the latest 20 tasks; --state to see only some states")
     groups = ops.state_groups()
@@ -497,6 +512,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--name", help="the project's name")
     p.add_argument("--about", help="one line on what the project is (helps route tasks to repos)")
     p.add_argument("--guide", help="the project-level CLAUDE.md, when it isn't ROOT/CLAUDE.md (e.g. a file in one repo)")
+    p.add_argument("--project", help="onboard another project as [projects.ID] (a short lowercase id); without it, [project] and [repos]")
     p.add_argument("--scaffold", action="store_true", help="write a starting FACTORY.md into allowed repos without one")
     p.add_argument("--yes", action="store_true", help="ask nothing: flags, current settings, else every checkout")
     p.add_argument("--dry-run", action="store_true", help="print what it would write; write nothing")

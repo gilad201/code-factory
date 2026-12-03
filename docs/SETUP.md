@@ -66,6 +66,23 @@ cfl onboard --guide ~/code/myproject/api/REPOS.md
 
 Run `cfl onboard` again at any time to change the list. `--dry-run` prints what it would write.
 
+### More than one project
+
+One factory can work on several projects. Onboard each extra one with an id:
+
+```sh
+cfl onboard --project demo --root ~/code/demo --name "factory-demo" --about "a small CLI" --repo me/factory-demo --yes
+```
+
+That writes a `[projects.demo]` table (name, about, root, allow, and an optional guide) and leaves your
+`[project]` and `[repos]` as they are: they stay a project too. Two projects may share a root folder, but
+a repo belongs to one project only (`cfl doctor` fails on a repo in two).
+
+A task belongs to one project. Give it with `cfl add "..." --project demo` (or `project` in `add_tasks`),
+or let classify pick: it sees every project's description and repos, and the repos it picks decide. A
+GitHub issue's task is its repo's project. From then on classify, plan and the guide every run loads
+are that project's only, and `cfl status` shows each task's project.
+
 ### Give each repo a FACTORY.md
 
 The factory opens a PR only in a repo with `docs/code-factory/FACTORY.md` on its default branch.

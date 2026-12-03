@@ -21,7 +21,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from cfl import config, factory_md, paths
+from cfl import config, factory_md, paths, projects
 
 MANAGED = ("project", "repos")  # the config.toml tables onboard owns
 TODO = 'exit 1  # TODO: fill in'
@@ -130,8 +130,17 @@ def toml_str(text: str) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ") + '"'
 
 
-def settings_block(name: str, about: str, root: str, allow: list[str], guide: str = "") -> str:
+def settings_block(name: str, about: str, root: str, allow: list[str], guide: str = "", project: str | None = None) -> str:
     repos = ", ".join(toml_str(r) for r in allow)
+    if project is not None:  # one [projects.<id>] table holds it all (projects.py)
+        return (
+            f"[projects.{project}]\n"
+            f"name = {toml_str(name)}\n"
+            f"about = {toml_str(about)}\n"
+            + (f"guide = {toml_str(guide)}\n" if guide else "")
+            + f"root = {toml_str(root)}\n"
+            f"allow = [{repos}]\n"
+        )
     return (
         "[project]\n"
         f"name = {toml_str(name)}\n"
@@ -145,14 +154,14 @@ def settings_block(name: str, about: str, root: str, allow: list[str], guide: st
     )
 
 
-def merge_settings(existing: str, block: str) -> str:
-    """The file with its [project] and [repos] tables (and their comments' headers) replaced by `block`,
-    appended at the end; every other line kept as it was."""
+def merge_settings(existing: str, block: str, managed=MANAGED) -> str:
+    """The file with its `managed` tables ([project] and [repos], or one [projects.<id>]) replaced by
+    `block`, appended at the end; every other line kept as it was."""
     kept, skipping = [], False
     for line in existing.splitlines():
         header = re.match(r"\s*\[([^\[\]]+)\]\s*(#.*)?$", line)
         if header:
-            skipping = header.group(1).strip() in MANAGED
+            skipping = header.group(1).strip() in managed
         if not skipping:
             kept.append(line)
     text = "\n".join(kept).rstrip()
@@ -164,11 +173,13 @@ def home_short(path) -> str:
 
 
 def write_settings(
-    name: str, about: str, root: Path, allow: list[str], guide: str = "", path: Path | None = None
+    name: str, about: str, root: Path, allow: list[str], guide: str = "", path: Path | None = None,
+    project: str | None = None,
 ) -> Path:
     path = path or config.file_path()
-    block = settings_block(name, about, home_short(root), allow, home_short(guide))
-    text = merge_settings(path.read_text() if path.is_file() else "", block)
+    block = settings_block(name, about, home_short(root), allow, home_short(guide), project)
+    managed = (f"projects.{project}",) if project is not None else MANAGED
+    text = merge_settings(path.read_text() if path.is_file() else "", block, managed)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
     config.load_file(path)  # what was written must load: a broken file is an error now, not on the next tick
@@ -237,9 +248,19 @@ def run(
     ask: Callable[[str], str] | None = None,
     out=print,
     guide: str | None = None,
+    project: str | None = None,
 ) -> int:
-    """Interactive when `ask` is given (a terminal); otherwise every value comes from the flags or defaults."""
-    current = {key: config.get(key) for key in ("project.name", "project.about", "project.guide", "repos.root")}
+    """Interactive when `ask` is given (a terminal); otherwise every value comes from the flags or defaults.
+    With `project`, it writes that [projects.<id>] table (projects.py) and leaves every other one as it is."""
+    if project is not None and not config.PROJECT_ID.fullmatch(project):
+        raise Refused(f"--project {project!r}: a project id is a short lowercase word (a-z, 0-9, _ and -)")
+    if project is not None:
+        file = config.load_file()
+        mine = {f: file.get(f"projects.{project}.{f}") for f in ("name", "about", "guide", "root", "allow")}
+        current = {"project.name": mine["name"], "project.about": mine["about"], "project.guide": mine["guide"],
+                   "repos.root": mine["root"], "repos.allow": mine["allow"] or []}
+    else:
+        current = {key: config.get(key) for key in ("project.name", "project.about", "project.guide", "repos.root", "repos.allow")}
 
     def value(given, key, prompt):
         if given is not None:
@@ -256,7 +277,7 @@ def run(
     if not found:
         raise Refused(f"no git checkouts directly under {root_path}: clone the project's repos there first")
     out(f"Checkouts under {root_path}:")
-    allow = choose(found, repos, ask, list(config.get("repos.allow") or []))
+    allow = choose(found, repos, ask, list(current["repos.allow"] or []))
     name = value(name, "project.name", "Project name")
     about = value(about, "project.about", "One line on what the project is")
     guide = guide if guide is not None else str(current["project.guide"] or "")
@@ -277,12 +298,18 @@ def run(
                 state = f"wrote {factory_md.RELATIVE} ({detect(repo_dir)['stack']}): review it, then commit it"
         out(f"  {repo}: {state}")
 
-    block = settings_block(name, about, home_short(root_path), allow, home_short(guide))
+    block = settings_block(name, about, home_short(root_path), allow, home_short(guide), project)
     if dry_run:
         out(f"\ndry run: would write to {config.file_path()}:\n\n{block}")
         return 0
-    path = write_settings(name, about, root_path, allow, guide)
-    out(f"\nwrote [project] and [repos] to {path}")
+    path = write_settings(name, about, root_path, allow, guide, project=project)
+    if project is not None:
+        try:
+            if problems := projects.validate():
+                out(f"\nwarning: {'; '.join(problems)}")
+        except config.Invalid as error:
+            out(f"\nwarning: {error}")
+    out(f"\nwrote [{f'projects.{project}' if project else 'project] and [repos'}] to {path}")
     out("next: `cfl doctor --repo <checkout>` for each repo, and the onboard-repo skill for any FACTORY.md marked TODO")
     return 0
 

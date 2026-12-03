@@ -11,7 +11,7 @@ operator to make on the PR. Other `.claude/` files go through develop's stage an
 
 import json
 
-from cfl import agents, claims, config, develop, factory_md, instructions, paths, workspace
+from cfl import agents, claims, config, develop, factory_md, instructions, paths, projects, workspace
 from cfl.step_types import Context, Result
 
 TOOLS = ("Read", "Grep", "Glob")
@@ -101,7 +101,7 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
         permission_mode="plan",
         effort=str(config.get("effort.plan", ctx.conn)),
         append_system=text,
-        schema=schema(sorted(set(paths.known_repos()) | set(readable))),
+        schema=schema(sorted(set(_project_repos(ctx)) | set(readable))),
         max_budget_usd=config.get("limits.run_cost_usd.plan", ctx.conn),
         timeout=1800,
         log=log,
@@ -242,3 +242,9 @@ def _sync_units(ctx: Context, units: list[dict]) -> None:
         (ctx.task_id, planned),
     )
     ctx.conn.execute("UPDATE tasks SET repos = %s, updated_at = now() WHERE id = %s", (planned, ctx.task_id))
+
+
+def _project_repos(ctx: Context) -> dict:
+    """The repos a plan may name: its task's project's, else every project's."""
+    project = projects.of_task(ctx.conn, ctx.task_id)
+    return project.known_repos() if project else paths.known_repos()

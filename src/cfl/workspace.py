@@ -90,7 +90,7 @@ def prepare(task_id: str, repo: str, log=print) -> Workspace:
     spec = factory_md.load(dest)
     _requires(dest, spec)
     removed = tuple(_take_out(dest, spec.blocked_skills, spec.blocked_agents))
-    _org_claude_md(root)
+    _org_claude_md(root, repo)
     for sibling in spec.context_repos:
         _sibling(root, sibling, log)
     if fresh:
@@ -122,7 +122,7 @@ def prepare_readonly(
     each repo's ref and commit as read)."""
     root = task_dir(task_id) / "read"
     root.mkdir(parents=True, exist_ok=True)
-    _org_claude_md(root)
+    _org_claude_md(root, repos[0] if repos else None)
     read_at: dict[str, dict[str, str]] = {}
     for repo in repos:
         dest = root / repo.split("/", 1)[1]
@@ -168,7 +168,7 @@ def prepare_pr(
                 _setup(dest, spec, log)
             except WorkspaceFailed as error:
                 log(f"setup failed, reviewing without running tests: {error}")
-    _org_claude_md(root)
+    _org_claude_md(root, repo)
     base_branch = base_ref or (factory_md.load_published(checkout, fetch=False) or _NO_SPEC).base_branch
     if base_ref:
         fetch(checkout, f"+refs/heads/{base_ref}:refs/remotes/origin/{base_ref}")
@@ -402,8 +402,8 @@ def _take_out(repo_dir: Path, blocked_skills: list[str], blocked_agents: list[st
     return touched
 
 
-def _org_claude_md(root: Path) -> None:
-    org = paths.project_guide()
+def _org_claude_md(root: Path, repo: str | None = None) -> None:
+    org = paths.project_guide(repo)
     if org.is_file():
         shutil.copyfile(org, root / "CLAUDE.md")
 

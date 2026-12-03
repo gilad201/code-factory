@@ -5,7 +5,7 @@
 ![Python 3.14](https://img.shields.io/badge/python-3.14-blue.svg)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
 
-A local code factory for one software project. It takes a task (a sentence, a GitHub or Linear issue, a
+A local code factory for your software projects. It takes a task (a sentence, a GitHub or Linear issue, a
 PR to review), plans it, writes the code, reviews it, runs the repo's own checks and opens a draft PR. It
 runs on your machine under your own Claude Code and `gh` logins, and it stops and asks you wherever a
 person should decide. It never merges.
@@ -21,7 +21,8 @@ Recorded with [VHS](https://github.com/charmbracelet/vhs) from [docs/demo.tape](
 task → classify → plan → (you approve) → develop ⇄ review → checks → draft PR → ready → (you merge) → learn
 ```
 
-- **Onboarded repos only.** `cfl onboard` sets which repos of your project the factory may touch.
+- **Onboarded repos only.** `cfl onboard` sets which repos of your project the factory may touch, and
+  `cfl onboard --project <id>` adds more projects to the same factory.
   Each repo's `docs/code-factory/FACTORY.md` gives its commands, forbidden paths and decision paths.
 - **Decisions stay human.** Plan approval, review disputes and merges are yours. Everything else is
   automatic, with a dashboard and an MCP so your own Claude can operate it for you.
@@ -76,10 +77,10 @@ The dashboard is at http://127.0.0.1:7600.
 
 | Action | Command |
 |---|---|
-| Onboard a project | `cfl onboard [--root DIR] [--repo R]... [--name N] [--about TEXT] [--guide FILE] [--scaffold] [--yes] [--dry-run]` |
+| Onboard a project | `cfl onboard [--project ID] [--root DIR] [--repo R]... [--name N] [--about TEXT] [--guide FILE] [--scaffold] [--yes] [--dry-run]` |
 | Start / stop / restart | `cfl up` · `cfl down` · `cfl restart` (waits for running steps, then down and up) |
 | Check the machine, a repo | `cfl doctor` · `cfl doctor --repo PATH` |
-| Tasks | `cfl add "text" [--pipeline plan,develop]` · `cfl status [-s open]` · `cfl retry ID` · `cfl accept ID --reason TEXT` · `cfl pause ID` · `cfl resume ID` · `cfl stop ID` · `cfl close ID --reason TEXT` |
+| Tasks | `cfl add "text" [--project ID] [--pipeline plan,develop]` · `cfl status [-s open]` · `cfl retry ID` · `cfl accept ID --reason TEXT` · `cfl pause ID` · `cfl resume ID` · `cfl stop ID` · `cfl close ID --reason TEXT` |
 | Work that comes to you | `cfl claim` · `cfl claim github [LABELS]` · `cfl claim linear [LABELS]` · `cfl claim slack CHANNEL [--kinds bug,task]` |
 | Teach it | `cfl learn knowledge REPO` · `cfl learn tasks [--repo R]` |
 | Settings | `cfl config` · `cfl config --init` (`~/.code-factory/config.toml`) |
@@ -105,6 +106,7 @@ In `.claude/skills/`, to symlink into `~/.claude/skills/`:
 
 - `agents.py` picks the agent CLI for each model call from the model's prefix: `claude.py` (default) or
   `codex.py` ([docs/agents.md](docs/agents.md)).
+- `projects.py` is which project each repo and task belongs to; `paths.known_repos()` is every project's repos.
 - `pipelines.py` reads your `pipelines.yaml`; `command_step.py` runs your own steps.
 - `pipeline.py` decides what a task does next. It is pure: no clock, no database, no processes.
 - `daemon.py` runs the tick. Each step runs as `cfl run-step <id>` in its own process (`runner.py`).

@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from cfl import agents, config, db, develop, paths, pr, workspace
+from cfl import agents, config, db, develop, paths, pr, projects, workspace
 from cfl.step_types import Context, Result
 
 LIMIT = 20000  # characters of one source or doc handed to the model
@@ -271,9 +271,8 @@ def open_pr(conn, repo: str, key: str, branch: str, title: str, body: str, gh, l
 
 
 def _allowed(conn, repo: str) -> None:
-    allow = config.get("repos.allow", conn)
-    if allow and repo not in allow:
-        raise Refused(f"{repo} isn't in repos.allow ({', '.join(allow)}): no PR from this machine")
+    if not projects.allows(repo, conn):
+        raise Refused(f"{repo} isn't in repos.allow or any project's allow list: no PR from this machine")
 
 
 # The command ------------------------------------------------------------------------------------------

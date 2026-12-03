@@ -10,7 +10,7 @@ a PR fails here.
 import json
 from pathlib import Path
 
-from cfl import agents, config, factory_md, linear, paths, pipelines, store
+from cfl import agents, config, factory_md, linear, paths, pipelines, projects, store
 from cfl.pipeline import UNIT_STEPS
 from cfl.step_types import Context, Result
 
@@ -52,7 +52,8 @@ def run(ctx: Context, ask=agents.ask, root: Path | None = None) -> Result:
             f"a pr-review task needs a GitHub PR URL as its text, got a {source} task ({source_ref or title!r}):"
             " add the PR URL as a new task, or close this one"
         )
-    known = paths.known_repos(root)
+    project = projects.of_task(ctx.conn, ctx.task_id) if root is None else None
+    known = project.known_repos() if project else paths.known_repos(root)
     answer, needs_plan, reason = None, True, "given when the task was added"
 
     read = None
@@ -65,7 +66,7 @@ def run(ctx: Context, ask=agents.ask, root: Path | None = None) -> Result:
 
     if not (kind and repos):
         answer = ask(
-            _prompt(title, body, known, root), model=_model(ctx), system=SYSTEM, schema=schema(sorted(known))
+            _prompt(title, body, known, root, project), model=_model(ctx), system=SYSTEM, schema=schema(sorted(known))
         )
         out = answer.structured
         kind = kind or out["kind"]
@@ -77,9 +78,12 @@ def run(ctx: Context, ask=agents.ask, root: Path | None = None) -> Result:
         if kind in {"bug", "alert"} and not needs_plan and "plan" in pipeline:
             pipeline.remove("plan")
     no_factory_md = [r for r in repos if r in known and _published(known[r]) is None]
+    if project is None and root is None and repos and (owner := projects.of_repo(repos[0])) is not None:
+        project = owner  # several projects and none given: the repos classify picked decide it
     ctx.conn.execute(
-        "UPDATE tasks SET kind = %s, repos = %s, pipeline = %s, reason = %s, updated_at = now() WHERE id = %s",
-        (kind, repos, pipeline, reason, ctx.task_id),
+        "UPDATE tasks SET kind = %s, repos = %s, pipeline = %s, reason = %s, project = coalesce(project, %s),"
+        " updated_at = now() WHERE id = %s",
+        (kind, repos, pipeline, reason, project.id if project else None, ctx.task_id),
     )
     if any(s in UNIT_STEPS or s in pipelines.load().unit_steps for s in pipeline):
         for repo in repos:
@@ -128,11 +132,25 @@ def _summary(repo: Path) -> str:
     return " ".join(parts)[:SUMMARY_CHARS]
 
 
-def _prompt(title: str, body: str, known: dict[str, Path], root: Path | None) -> str:
-    routing = root / "CLAUDE.md" if root else paths.project_guide()
-    notes = routing.read_text()[:12000] if routing.is_file() else "(none)"
-    repos = "\n".join(f"- {name}: {_summary(path)}" for name, path in sorted(known.items()))
-    project = " — ".join(p for p in (config.get("project.name"), config.get("project.about")) if p) or "(not described)"
+def _prompt(title: str, body: str, known: dict[str, Path], root: Path | None, project=None) -> str:
+    """The task, the repos it may go to and what routes it. One project: its description and guide. Several,
+    with none given: every project's description, each repo marked with its project, and every guide."""
+    everyone = projects.all_projects() if project is None and root is None else {}
+    if len(everyone) > 1:
+        owner = {repo: p.id for p in everyone.values() for repo in p.known_repos()}
+        repos = "\n".join(f"- {name} (project {owner.get(name, '?')}): {_summary(path)}" for name, path in sorted(known.items()))
+        described = "\n".join(f"- {p.id}: {p.describe()}" for p in everyone.values())
+        guides = [f"[{p.id}]\n{p.guide.read_text()[:6000]}" for p in everyone.values() if p.guide.is_file()]
+        notes = "\n\n".join(guides) or "(none)"
+        described = f"Several projects; a task belongs to one of them:\n{described}"
+    else:
+        routing = root / "CLAUDE.md" if root else (project.guide if project else paths.project_guide())
+        notes = routing.read_text()[:12000] if routing.is_file() else "(none)"
+        repos = "\n".join(f"- {name}: {_summary(path)}" for name, path in sorted(known.items()))
+        described = project.describe() if project else (
+            " — ".join(p for p in (config.get("project.name"), config.get("project.about")) if p) or "(not described)"
+        )
+    project = described
     return (
         f"<project>\n{project}\n</project>\n\n"
         f"<repos>\n{repos}\n</repos>\n\n"

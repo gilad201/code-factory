@@ -15,6 +15,9 @@ All notable changes to this project are documented here. The format follows
   OpenAI's Codex CLI; a bare name is still Claude. For a backend without per-path rules, develop puts back
   and refuses changes to forbidden, operator and `.claude/` paths at commit. `cfl doctor` checks each named
   backend's CLI. See docs/agents.md.
+- Several projects in one factory: `cfl onboard --project <id>` writes a `[projects.<id>]` table beside the
+  `[project]`/`[repos]` pair (which stays a project). A task belongs to one project (`--project`, its GitHub
+  issue's repo, or classify's pick); classify, plan and the guide are scoped to it.
 - Your own pipelines: `~/.code-factory/pipelines.yaml` sets the steps per task kind and adds command steps
   of your own, run per repo after develop (again each round), with `{changed}`, `timeout`, `on_fail` and
   `repos`. The file is checked whole; `cfl doctor` reports it. See docs/pipelines.md.
