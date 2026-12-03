@@ -161,3 +161,12 @@ def test_onboard_project_writes_its_table_and_keeps_the_rest(tmp_path, monkeypat
     with pytest.raises(onboard.Refused, match="short lowercase word"):
         onboard.run(str(demo), "x", "x", None, False, True, out=lines.append, project="Demo!")
 
+
+
+def test_the_task_list_filters_by_project_and_counts_within_it(conn, two):
+    for title, project in (("a", "acme"), ("b", "demo"), ("c", "demo")):
+        store.add_task(conn, title, project=project, state="done")
+    every = ops.tasks(conn, among=("done",))
+    demo = ops.tasks(conn, among=("done",), project="demo")
+    assert every["total"] == 3 and every["projects"] == ["acme", "demo"]
+    assert demo["total"] == 2 and demo["counts"] == {"done": 2} and {t["project"] for t in demo["tasks"]} == {"demo"}
