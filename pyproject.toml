@@ -1,7 +1,23 @@
 [project]
-name = "cfl"
+name = "factory-floor"
 version = "0.1.0"
-description = "code-factory local mode: the daemon, its state and the MCP, on a developer's machine"
+description = "A local code factory: AI agents plan, code, review and open draft PRs across your repos, and stop wherever a person should decide"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "src/cfl/static/idiomorph.LICENSE"]
+authors = [{ name = "Gilad Wein" }]
+keywords = ["ai", "agents", "claude-code", "code-review", "automation", "developer-tools", "mcp"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development",
+    "Topic :: Software Development :: Quality Assurance",
+]
 requires-python = ">=3.14"
 dependencies = [
     "psycopg[binary]>=3.2",
@@ -9,8 +25,17 @@ dependencies = [
     "mcp>=2.3,<3",
 ]
 
+[project.urls]
+Homepage = "https://github.com/gilad201/code-factory"
+Documentation = "https://github.com/gilad201/code-factory/blob/main/docs/SETUP.md"
+Issues = "https://github.com/gilad201/code-factory/issues"
+Changelog = "https://github.com/gilad201/code-factory/blob/main/CHANGELOG.md"
+
 [project.scripts]
 cfl = "cfl.cli:main"
+
+[tool.uv.build-backend]
+module-name = "cfl"  # the package and the command stay cfl; factory-floor is the PyPI name
 
 [build-system]
 requires = ["uv_build>=0.13,<0.14"]

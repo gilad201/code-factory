@@ -1,0 +1,26 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[semantic versioning](https://semver.org/) (while at 0.x, minor versions may break things).
+
+## [Unreleased]
+
+### Added
+
+- Apache-2.0 license, NOTICE, contributing guide, security policy and code of conduct.
+- CI on GitHub Actions (lint, tests against Postgres, build) and a tag-triggered PyPI release.
+- Desktop notifications on Linux through `notify-send`.
+
+### Changed
+
+- Published on PyPI as `factory-floor` (`uv tool install factory-floor`). The command is still `cfl`.
+
+## [0.1.0] - 2026-12-01
+
+First version: the daemon, the pipeline (classify, plan, develop, review, checks, pr, ready, post,
+learn), FACTORY.md, the dashboard, the MCP, `cfl onboard`, `cfl doctor`, Linear and Slack inputs,
+and the `use-code-factory`, `onboard-repo` and `pr-review` skills.
+
+[Unreleased]: https://github.com/gilad201/code-factory/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/gilad201/code-factory/releases/tag/v0.1.0

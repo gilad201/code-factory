@@ -1,11 +1,12 @@
 """Announce a new decision once (`cfl notify <id>`, started by the tick), when notify.enabled is on, per
-notify.via: a macOS notification, or a Slack message through the claude.ai Slack connector, to
+notify.via: a desktop notification (osascript on macOS, notify-send on Linux), or a Slack message through the claude.ai Slack connector, to
 notify.slack_channel or else a DM to the developer. The task's and the decision's text is data: never
 AppleScript, never instructions to the model. A failure is an event, never the task's or the tick's."""
 
 import json
 import os
 import subprocess
+import sys
 
 from cfl import claude, config, db, paths, store
 
@@ -52,7 +53,9 @@ def message(task_id: str, title: str, kind: str, question: str) -> tuple[str, st
     )
 
 
-def desktop(headline: str, subtitle: str, body: str, run=subprocess.run) -> None:
+def desktop(headline: str, subtitle: str, body: str, run=subprocess.run, platform: str = sys.platform) -> None:
+    if platform.startswith("linux"):
+        return _notify_send(headline, subtitle, body, run)
     argv = [
         os.environ.get("CFL_OSASCRIPT", "osascript"),
         *("-e", SCRIPT[0], "-e", SCRIPT[1], "-e", SCRIPT[2]),
@@ -68,6 +71,20 @@ def desktop(headline: str, subtitle: str, body: str, run=subprocess.run) -> None
         raise NotifyFailed(f"osascript took over {OSASCRIPT_TIMEOUT}s") from None
     if done.returncode != 0:
         raise NotifyFailed(f"osascript exited {done.returncode}: {(done.stderr or '').strip()[:300]}")
+
+
+def _notify_send(headline: str, subtitle: str, body: str, run) -> None:
+    """Linux (libnotify). `--` ends the options, so task text can't become one."""
+    tool = os.environ.get("CFL_NOTIFY_SEND", "notify-send")
+    argv = [tool, "--app-name=code-factory", "--", headline, subtitle + "\n" + body]
+    try:
+        done = run(argv, capture_output=True, text=True, timeout=OSASCRIPT_TIMEOUT, check=False)
+    except FileNotFoundError:
+        raise NotifyFailed("notify-send not found: install libnotify (e.g. libnotify-bin)") from None
+    except subprocess.TimeoutExpired:
+        raise NotifyFailed(f"notify-send took over {OSASCRIPT_TIMEOUT}s") from None
+    if done.returncode != 0:
+        raise NotifyFailed(f"notify-send exited {done.returncode}: {(done.stderr or '').strip()[:300]}")
 
 
 def slack_text(task_id: str, title: str, kind: str, question: str) -> str:

@@ -19,9 +19,12 @@ Commands and settings in one table: [README.md](../README.md). The FACTORY.md fo
 ## 1. Install
 
 ```sh
-git clone <your code-factory remote> ~/code/code-factory
+git clone https://github.com/gilad201/code-factory ~/code/code-factory
 uv tool install --editable ~/code/code-factory           # the cfl command; follows git pull
 ```
+
+Installed before the PyPI name changed (`uv tool list` shows `cfl`)? Run `uv tool uninstall cfl`
+first: the package is now `factory-floor`, and both would install a `cfl` command.
 
 Keep that checkout on `main`: the daemon runs from it, and the review step reads the `pr-review`
 skill from it. After a `git pull`, run `cfl restart` to pick the change up. It waits for running
@@ -250,7 +253,7 @@ cfl close <id> --reason <why>                            # a failed or paused ta
   - `concurrency.total` and `concurrency.per_repo`: how many steps run at once.
   - `limits.cycles`: review rounds before `review_dispute`. `limits.run_cost_usd.<step>`: a cost cap per step.
   - `pr.ready_after_review`: whether the factory marks its PR ready (otherwise it stays a draft).
-  - `notify.enabled`, `notify.via` (`desktop` or `slack`), `notify.slack_channel`.
+  - `notify.enabled`, `notify.via` (`desktop`: osascript on macOS, notify-send on Linux; or `slack`), `notify.slack_channel`.
   - `explain.style`: how decision explanations are written: `adhd` (default), `plain`, or your own rules file.
 - **Per task**, through `add_tasks` or `set_pipeline`: `kind`, `repos`, `skip`, `only`,
   `linear: false`. From a terminal, a plan and nothing else:
