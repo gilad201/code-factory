@@ -2,6 +2,14 @@
 
 Thanks for helping. Bug reports, FACTORY.md examples for new stacks, docs fixes and code are all welcome.
 
+## Where to start
+
+- Issues labelled [good first issue](https://github.com/gilad201/code-factory/labels/good%20first%20issue)
+  are small and say which files to touch. [help wanted](https://github.com/gilad201/code-factory/labels/help%20wanted)
+  ones are bigger: sketch your design in a comment first.
+- Questions and ideas go to [Discussions](https://github.com/gilad201/code-factory/discussions).
+- Comment on an issue before you start, so two people don't build the same thing.
+
 ## Before you start
 
 - For anything bigger than a small fix, open an issue first so we can agree on the shape.
