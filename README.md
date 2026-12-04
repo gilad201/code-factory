@@ -69,7 +69,8 @@ cfl try
 
 `cfl try` makes a small private repo of yours on GitHub (`<you>/splitbill-try`, a Python CLI with a real
 rounding bug), onboards it as its own project, starts the factory and hands it the bug. About ten minutes
-later there is a draft PR in that repo, and nothing of yours was touched. It prints how to remove it all.
+later there is a draft PR in that repo, and nothing of yours was touched. It asks before it makes the
+repo (`--yes` skips the question), and prints how to remove it all.
 
 ## Quick start
 
@@ -89,7 +90,7 @@ The dashboard is at http://127.0.0.1:7600.
 | Action | Command |
 |---|---|
 | Onboard a project | `cfl onboard [--project ID] [--root DIR] [--repo R]... [--name N] [--about TEXT] [--guide FILE] [--scaffold] [--yes] [--dry-run]` |
-| Try it on a repo of its own | `cfl try` (`<you>/splitbill-try`, project `try`) |
+| Try it on a repo of its own | `cfl try [--yes]` (`<you>/splitbill-try`, project `try`) |
 | Start / stop / restart | `cfl up` · `cfl down` · `cfl restart` (waits for running steps, then down and up) |
 | Check the machine, a repo | `cfl doctor` · `cfl doctor --repo PATH` |
 | Tasks | `cfl add "text" [--project ID] [--pipeline plan,develop]` · `cfl status [-s open]` · `cfl status ID` · `cfl retry ID` · `cfl accept ID --reason TEXT` · `cfl pause ID` · `cfl resume ID` · `cfl stop ID` · `cfl close ID --reason TEXT` |
