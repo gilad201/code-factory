@@ -150,20 +150,52 @@ def _states(text: str) -> list[str]:
         raise argparse.ArgumentTypeError(str(error)) from None
 
 
+def show_task(task_id: str) -> int:
+    """`cfl status ID`: one task's state, steps, PRs and open decisions."""
+    with db.connect() as conn:
+        try:
+            info = ops.task(conn, task_id, log_lines=0)
+        except ops.Refused as error:
+            print(f"cfl: {error}", file=sys.stderr)
+            return 1
+    task = info["task"]
+    print(f"{task['id']}  {task['state']}  {task['title']}")
+    if task.get("reason"):
+        print(f"  reason: {task['reason']}")
+    print(f"  project: {task.get('project') or '-'}   repos: {', '.join(task.get('repos') or []) or '-'}"
+          f"   cost: ${info['cost_usd']:.2f}")
+    for run in info["steps"]:
+        took = f"{run['duration_s']:.0f}s" if run.get("duration_s") is not None else ""
+        error = f"  {run['error'][:80]}" if run.get("error") else ""
+        print(f"  {run['step']:<10} {run['state']:<9} {run.get('model') or '':<20} {took:>6}{error}")
+    for unit in info["units"]:
+        if unit.get("pr_url"):
+            print(f"  PR: {unit['pr_url']}  ({unit['state']})")
+    for decision in info["decisions"]:
+        if decision.get("answer") is None:
+            print(f"  waiting for you: {decision['question']}")
+    print(f"  dashboard: http://{paths.DASHBOARD_HOST}:{paths.dashboard_port()}/task/{task['id']}")
+    return 0
+
+
 def status(args: argparse.Namespace) -> int:
+    if args.task_id:
+        return show_task(args.task_id)
     states = list(dict.fromkeys(s for group in args.state for s in group)) if args.state else None
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT id, state, coalesce(reason, ''), title, project FROM tasks"
+            "SELECT id, state, coalesce(reason, ''), title, project, repos FROM tasks"
             " WHERE %(states)s::text[] IS NULL OR state = ANY(%(states)s) ORDER BY created_at DESC LIMIT %(limit)s",
             {"states": states, "limit": ops.STATUS_LIMIT},
         ).fetchall()
         try:
-            several = len(projects.all_projects()) > 1
+            every = projects.all_projects()
         except config.Invalid:
-            several = False
-        for task_id, state, reason, title, project in rows:
-            where = f"[{project or '?'}] " if several else ""
+            every = {}
+        for task_id, state, reason, title, project, repos in rows:
+            if not project and repos and len(every) > 1:  # a task from before projects: its repo's project
+                project = getattr(projects.of_repo(repos[0], every), "id", None)
+            where = f"[{project or '-'}] " if len(every) > 1 else ""
             print(f"{task_id}  {state:<8} {where}{title[:60]}  {reason[:60]}")
         if not rows and states:
             print("no tasks that are " + ", ".join(states))
@@ -443,7 +475,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--pipeline", help="comma-separated steps after classify; classify sets it otherwise")
     p.add_argument("--project", help="the project it is for (an id from cfl doctor); classify picks one otherwise")
     p.set_defaults(func=add)
-    p = sub.add_parser("status", help="the latest 20 tasks; --state to see only some states")
+    p = sub.add_parser("status", help="the latest 20 tasks (--state to see only some states), or one task with its ID")
+    p.add_argument("task_id", nargs="?", help="one task: its steps, PRs and what it waits for")
     groups = ops.state_groups()
     p.add_argument(
         "--state",

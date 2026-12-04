@@ -218,3 +218,32 @@ def test_a_refused_task_command_exits_1_and_says_why(state, capsys):
     store.set_state(state, stopped, "stopped")
     assert cli.main(["pause", stopped]) == 1
     assert "cfl: can't pause a task that is stopped" in capsys.readouterr().err
+
+
+@pytest.mark.pg
+def test_status_with_an_id_shows_that_task(state, capsys):
+    task_id = store.add_task(state, "fix the split", repos=["acme/api"], project="acme")
+    state.execute("INSERT INTO steps (task_id, step, state, model) VALUES (%s, 'develop', 'finished', 'sonnet')", (task_id,))
+    state.execute(
+        "INSERT INTO decisions (task_id, kind, question, options) VALUES (%s, 'question', 'cents or not?', '[]')",
+        (task_id,),
+    )
+    assert cli.main(["status", task_id]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith(f"{task_id}  new  fix the split")
+    assert "project: acme" in out and "develop    finished  sonnet" in out and "waiting for you: cents or not?" in out
+    assert f"/task/{task_id}" in out
+    assert cli.main(["status", "t-nope"]) == 1 and "no task t-nope" in capsys.readouterr().err
+
+
+@pytest.mark.pg
+def test_a_task_from_before_projects_shows_its_repos_project(state, capsys, tmp_path, monkeypatch):
+    monkeypatch.delenv("CFL_REPOS_ROOT")
+    paths.home().mkdir(parents=True, exist_ok=True)
+    (paths.home() / "config.toml").write_text(
+        f'[projects.a]\nroot = "{tmp_path}"\nallow = ["acme/api"]\n[projects.b]\nroot = "{tmp_path}"\nallow = ["acme/web"]\n'
+    )
+    store.add_task(state, "old one", repos=["acme/web"])
+    store.add_task(state, "no repos yet")
+    out = shown(capsys)
+    assert "[b] old one" in out and "[-] no repos yet" in out

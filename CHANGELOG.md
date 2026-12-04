@@ -10,6 +10,11 @@ All notable changes to this project are documented here. The format follows
 
 - `cfl try`: see the factory work on a small private repo of your own (`<you>/splitbill-try`, a Python
   CLI with a real bug), onboarded as project `try` and handed the bug, without touching your repos.
+- `cfl status ID`: one task's steps, PRs, cost and what it waits for.
+
+### Fixed
+
+- `cfl status` shows a task from before projects under its repo's project, not `[?]`.
 
 ## [0.1.0] - 2026-12-03
 
