@@ -1,0 +1,16 @@
+[project]
+name = "splitbill"
+version = "0.1.0"
+description = "Split a restaurant bill between friends. A demo repo for code-factory."
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+splitbill = "splitbill.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
