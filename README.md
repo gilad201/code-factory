@@ -92,7 +92,7 @@ The dashboard is at http://127.0.0.1:7600.
 | Try it on a repo of its own | `cfl try` (`<you>/splitbill-try`, project `try`) |
 | Start / stop / restart | `cfl up` · `cfl down` · `cfl restart` (waits for running steps, then down and up) |
 | Check the machine, a repo | `cfl doctor` · `cfl doctor --repo PATH` |
-| Tasks | `cfl add "text" [--project ID] [--pipeline plan,develop]` · `cfl status [-s open]` · `cfl retry ID` · `cfl accept ID --reason TEXT` · `cfl pause ID` · `cfl resume ID` · `cfl stop ID` · `cfl close ID --reason TEXT` |
+| Tasks | `cfl add "text" [--project ID] [--pipeline plan,develop]` · `cfl status [-s open]` · `cfl status ID` · `cfl retry ID` · `cfl accept ID --reason TEXT` · `cfl pause ID` · `cfl resume ID` · `cfl stop ID` · `cfl close ID --reason TEXT` |
 | Work that comes to you | `cfl claim` · `cfl claim github [LABELS]` · `cfl claim linear [LABELS]` · `cfl claim slack CHANNEL [--kinds bug,task]` |
 | Teach it | `cfl learn knowledge REPO` · `cfl learn tasks [--repo R]` |
 | Settings | `cfl config` · `cfl config --init` (`~/.code-factory/config.toml`) |
