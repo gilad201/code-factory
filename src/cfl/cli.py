@@ -28,6 +28,7 @@ from cfl import (
     restart,
     runner,
     store,
+    try_it,
     workspace,
 )
 
@@ -59,6 +60,14 @@ def up(_: argparse.Namespace) -> int:
     print(f"cfl: daemon running (pid {_daemon_pid()}, log {paths.home() / 'daemon.log'})")
     print(f"cfl: dashboard on http://{paths.DASHBOARD_HOST}:{paths.dashboard_port()} (read-only except answering decisions, retrying, pausing, resuming or stopping tasks, running a claim now, and Tick now)")
     return 0
+
+
+def run_try(args: argparse.Namespace) -> int:
+    try:
+        return try_it.run(lambda: up(args))
+    except (try_it.Refused, onboard.Refused, config.Invalid) as error:
+        print(f"cfl: {error}", file=sys.stderr)
+        return 1
 
 
 def down(_: argparse.Namespace) -> int:
@@ -397,6 +406,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="cfl", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("up", help="start the state, apply the schema, start the daemon").set_defaults(func=up)
+    sub.add_parser(
+        "try",
+        help="see it work in ten minutes: a small private repo of yours (<you>/splitbill-try) with a real bug, "
+        "onboarded as project 'try' and handed to the factory",
+    ).set_defaults(func=run_try)
     sub.add_parser(
         "down", help="stop the daemon and the state (the data stays); mid-step, prefer cfl restart"
     ).set_defaults(func=down)
