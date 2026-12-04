@@ -4,6 +4,11 @@ One file per repo. Without it the factory plans in the repo but never opens a PR
 `cfl onboard --scaffold`, finish it with the `onboard-repo` skill, then keep it current with the repo's
 owners and the factory's learning step (as reviewed PRs).
 
+**The starting point for any repo** is [code-factory's template](../src/cfl/factory_md_template.md). It
+has safe defaults and best-practice working rules, and `cfl onboard --scaffold` fills in the commands the
+repo's files show. It works as written. Use it as your own override first (only your factory follows
+it), then commit it as `docs/code-factory/FACTORY.md` once it fits the repo, so everyone's factory does.
+
 It has two parts: **YAML frontmatter that plain code reads** (commands, paths, limits), and a
 **markdown body that the agent reads** (what is particular about working here).
 

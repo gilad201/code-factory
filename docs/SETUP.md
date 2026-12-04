@@ -107,8 +107,17 @@ and they bound everything the factory does there. A repo without one is plan-onl
 cfl onboard --scaffold --yes                             # a starting FACTORY.md in each allowed repo without one
 ```
 
-`--scaffold` detects pnpm, npm, uv, Go and Cargo and writes their usual commands. Anything it can't
-detect is `exit 1  # TODO`, so a check fails until you fill it in. Then let your Claude finish it:
+`--scaffold` writes [code-factory's template](../src/cfl/factory_md_template.md): safe defaults (secrets
+and lockfiles forbidden; migrations, auth and dependency manifests wait for a person), working rules for
+the agent, and the commands the repo's files show (npm, pnpm, yarn, bun, uv, pip, Go, Cargo, Ruby,
+Makefile targets). It works as written. A check it finds no evidence for only says so, and a repo with
+no test command gets `untested_paths: ["**"]`, so each PR asks a person to check the change by hand.
+
+**Without touching the repo:** put it in your overrides folder instead
+(`~/.code-factory/overrides/<repo>/FACTORY.md`, see `cfl override`). Only your factory follows it,
+and `cfl try` on a repo of yours does this for you.
+
+To make it the repo's own, let your Claude finish it:
 
 ```sh
 ln -s ~/code/code-factory/.claude/skills/onboard-repo ~/.claude/skills/onboard-repo

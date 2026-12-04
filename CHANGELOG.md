@@ -13,6 +13,11 @@ All notable changes to this project are documented here. The format follows
   describe (a starting FACTORY.md goes to your overrides folder when the repo has none), or not at all.
   `--yes` is the demo without asking, `--repo R --task TEXT` is your repo without asking.
 - `cfl status ID`: one task's steps, PRs, cost and what it waits for.
+- A FACTORY.md template (`src/cfl/factory_md_template.md`): safe defaults and working rules for any
+  repo. `cfl onboard --scaffold` and `cfl try` fill it with the commands the repo's files show, now on
+  evidence only (a `lint` script, ruff in pyproject, ...), for npm, pnpm, yarn, bun, uv, pip, Go,
+  Cargo, Ruby and Makefiles. A repo with no test command gets `untested_paths: ["**"]`, so the scaffold
+  works as written instead of failing its checks.
 
 ### Fixed
 

@@ -16,7 +16,9 @@ can detect (pnpm, npm, uv, go, cargo), and the `onboard-repo` skill (.claude/ski
 Claude finish it by reading the repo. A scaffolded file is never committed here: you review and commit it.
 """
 
+import json
 import re
+import string
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -24,7 +26,6 @@ from pathlib import Path
 from cfl import config, factory_md, paths, projects
 
 MANAGED = ("project", "repos")  # the config.toml tables onboard owns
-TODO = 'exit 1  # TODO: fill in'
 
 
 class Refused(RuntimeError):
@@ -34,93 +35,124 @@ class Refused(RuntimeError):
 # Detection and the FACTORY.md scaffold ---------------------------------------------------------------
 
 
-def detect(repo_dir: Path) -> dict[str, str]:
-    """The setup, test, lint and one-test commands this repo's files point to; TODO where nothing does."""
+TEMPLATE = Path(__file__).parent / "factory_md_template.md"
+NOT_FOUND = 'echo "no {name} command found: set checks.{name} in FACTORY.md"'
+NOT_FOUND_ONE = 'echo "no test command found for {path}: set test_one in FACTORY.md"'
+
+
+def _read(path: Path) -> str:
+    try:
+        return path.read_text(errors="replace")
+    except OSError:
+        return ""
+
+
+def _package_scripts(repo_dir: Path) -> dict:
+    try:
+        scripts = json.loads(_read(repo_dir / "package.json") or "{}").get("scripts") or {}
+    except ValueError, AttributeError:
+        return {}
+    return scripts if isinstance(scripts, dict) else {}
+
+
+def _make_targets(repo_dir: Path) -> set[str]:
+    return set(re.findall(r"^([A-Za-z][\w-]*):", _read(repo_dir / "Makefile"), re.MULTILINE))
+
+
+def detect(repo_dir: Path) -> dict:
+    """The setup, check and one-test commands the repo's files show, each only on evidence that it exists:
+    {"stack", "setup": [...], "checks": {"test", "lint"[, "typecheck"]}, "test_one", "missing": [...]}.
+    A check with no evidence only says so (and passes); with no test command the repo is untested_paths."""
     has = lambda name: (repo_dir / name).exists()
-    if has("pnpm-lock.yaml"):
-        return {
-            "stack": "pnpm",
-            "setup": "pnpm install --frozen-lockfile",
-            "test": "pnpm test",
-            "lint": "pnpm lint",
-            "test_one": "pnpm test -- {path}",
-        }
-    if has("package-lock.json") or has("package.json"):
-        return {
-            "stack": "npm",
-            "setup": "npm ci" if has("package-lock.json") else "npm install",
-            "test": "npm test",
-            "lint": "npm run lint",
-            "test_one": "npm test -- {path}",
-        }
-    if has("uv.lock") or has("pyproject.toml"):
-        return {
-            "stack": "python (uv)",
-            "setup": "uv sync",
-            "test": "uv run pytest -q",
-            "lint": "uv run ruff check {changed:*.py}",
-            "test_one": "uv run pytest -q {path}",
-        }
-    if has("go.mod"):
-        return {
-            "stack": "go",
-            "setup": "go mod download",
-            "test": "go test ./...",
-            "lint": "go vet ./...",
-            "test_one": "go test ./$(dirname {path})",
-        }
-    if has("Cargo.toml"):
-        return {
-            "stack": "rust",
-            "setup": "cargo fetch",
-            "test": "cargo test",
-            "lint": "cargo clippy -- -D warnings",
-            "test_one": "cargo test --test $(basename {path} .rs)",
-        }
-    return {"stack": "unknown", "setup": TODO, "test": TODO, "lint": TODO, "test_one": f"{TODO} {{path}}"}
+    setup: list[str] = []
+    checks: dict[str, str | None] = {"test": None, "lint": None}
+    test_one = None
+    if has("package.json"):
+        manager = ("pnpm" if has("pnpm-lock.yaml") else "yarn" if has("yarn.lock")
+                   else "bun" if has("bun.lockb") or has("bun.lock") else "npm")
+        stack = manager
+        setup = [{"pnpm": "pnpm install --frozen-lockfile", "yarn": "yarn install --frozen-lockfile",
+                  "bun": "bun install --frozen-lockfile",
+                  "npm": "npm ci" if has("package-lock.json") else "npm install"}[manager]]
+        run = {"npm": "npm run", "pnpm": "pnpm", "yarn": "yarn", "bun": "bun run"}[manager]
+        scripts = _package_scripts(repo_dir)
+        if "test" in scripts and "no test specified" not in str(scripts["test"]):
+            checks["test"], test_one = f"{run} test", f"{run} test -- {{path}}"
+        if "lint" in scripts:
+            checks["lint"] = f"{run} lint"
+        for name in ("typecheck", "type-check", "tsc"):
+            if name in scripts:
+                checks["typecheck"] = f"{run} {name}"
+                break
+    elif has("uv.lock") or has("pyproject.toml") or has("requirements.txt"):
+        project = _read(repo_dir / "pyproject.toml") + _read(repo_dir / "requirements.txt") + _read(repo_dir / "requirements-dev.txt")
+        if has("uv.lock") or has("pyproject.toml"):
+            stack, setup, run = "python (uv)", ["uv sync"], "uv run"
+        else:
+            stack, setup, run = "python (pip)", ["uv venv -q", "uv pip install -q -r requirements.txt"], "uv run --no-project"
+        if "pytest" in project or has("tests") or has("test"):
+            checks["test"], test_one = f"{run} pytest -q", f"{run} pytest -q {{path}}"
+        if "ruff" in project:
+            checks["lint"] = f"{run} ruff check {{changed:*.py}}"
+        if "mypy" in project:
+            checks["typecheck"] = f"{run} mypy ."
+    elif has("go.mod"):
+        stack, setup = "go", ["go mod download"]
+        checks = {"test": "go test ./...", "lint": "go vet ./..."}
+        test_one = "go test ./$(dirname {path})"
+    elif has("Cargo.toml"):
+        stack, setup = "rust", ["cargo fetch"]
+        checks = {"test": "cargo test", "lint": "cargo clippy -- -D warnings"}
+        test_one = "cargo test --test $(basename {path} .rs)"
+    elif has("Gemfile"):
+        gems = _read(repo_dir / "Gemfile")
+        stack, setup = "ruby", ["bundle install"]
+        if has("spec"):
+            checks["test"], test_one = "bundle exec rspec", "bundle exec rspec {path}"
+        elif has("test") and "rake" in gems:
+            checks["test"], test_one = "bundle exec rake test", "bundle exec ruby -Itest {path}"
+        if "rubocop" in gems:
+            checks["lint"] = "bundle exec rubocop"
+    else:
+        stack = "unknown"
+    if has("Makefile"):  # a Makefile's own targets win where nothing else was found
+        targets = _make_targets(repo_dir)
+        stack = stack if stack != "unknown" else "make"
+        if checks.get("test") is None and "test" in targets:
+            checks["test"] = "make test"
+        if checks.get("lint") is None and "lint" in targets:
+            checks["lint"] = "make lint"
+    missing = [name for name, command in checks.items() if command is None]
+    return {
+        "stack": stack,
+        "setup": setup,
+        "checks": {name: command or NOT_FOUND.format(name=name) for name, command in checks.items()},
+        "test_one": test_one or NOT_FOUND_ONE,
+        "missing": missing,
+    }
 
 
 def scaffold(repo_dir: Path, base_branch: str = "main") -> str:
-    """A starting FACTORY.md: valid as written (so the factory can run), with every guess marked to check."""
+    """A FACTORY.md from code-factory's template (factory_md_template.md): its safe defaults and working
+    rules, with the commands detect() found. Valid and usable as written; the repo makes it its own."""
     found = detect(repo_dir)
     q = lambda text: '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
-    return f"""---
-version: 1
-modes: [local]
-base_branch: {base_branch}
-
-# Written by `cfl onboard --scaffold` from what the repo looks like ({found["stack"]}). Check every
-# command by running it in a fresh clone, then let the `onboard-repo` skill fill in the rest.
-setup:
-  - {q(found["setup"])}
-
-checks:
-  test: {q(found["test"])}
-  lint: {q(found["lint"])}
-test_one: {q(found["test_one"])}
-
-acceptance: >-
-  A change adds or changes a test that fails on the base commit and passes after it.
-
-forbidden_paths:            # never edited by the factory
-  - .github/**
-  - "**/*.lock"
-  - "**/pnpm-lock.yaml"
-  - "**/package-lock.json"
-
-decision_paths: []          # a change here always goes to a person first (migrations, auth, pricing...)
-
-limits:
-  new_dependencies: false
-  max_files: 20
-  max_changed_lines: 600
----
-
-# Working in this repo
-
-TODO: what an agent can't learn from CLAUDE.md — where the risky parts are, what a good change looks
-like here, and what reviewers here reject. Link CLAUDE.md instead of repeating it.
-"""
+    setup = "\n".join(f"  - {q(command)}" for command in found["setup"]) or "  # nothing found to install"
+    checks = "\n".join(
+        f"  {name}: {q(command)}" + ("   # not found in the repo: set it" if name in found["missing"] else "")
+        for name, command in found["checks"].items()
+    )
+    untested = ""
+    if "test" in found["missing"]:
+        untested = ('untested_paths:             # no test command found: a person checks each change in the running app\n'
+                    '  - "**"                   # (remove this once checks.test and test_one are set)\n')
+    text = string.Template(TEMPLATE.read_text()).safe_substitute(
+        stack=found["stack"], base_branch=base_branch, setup=setup, checks=checks,
+        test_one=q(found["test_one"]), untested=untested,
+    )
+    if not found["setup"]:
+        text = text.replace("setup:                      # run once", "setup: []                   # run once", 1)
+    return text
 
 
 # The settings ----------------------------------------------------------------------------------------
@@ -310,7 +342,7 @@ def run(
         except config.Invalid as error:
             out(f"\nwarning: {error}")
     out(f"\nwrote [{f'projects.{project}' if project else 'project] and [repos'}] to {path}")
-    out("next: `cfl doctor --repo <checkout>` for each repo, and the onboard-repo skill for any FACTORY.md marked TODO")
+    out("next: `cfl doctor --repo <checkout>` for each repo, and the onboard-repo skill to make a scaffolded FACTORY.md the repo's own")
     return 0
 
 

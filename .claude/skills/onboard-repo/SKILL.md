@@ -1,6 +1,6 @@
 ---
 name: onboard-repo
-description: Write or finish a repo's docs/code-factory/FACTORY.md — the contract the code factory follows in that repo (setup, test, lint and one-test commands, forbidden and decision paths, limits, and what is particular about working there). Use when onboarding a repo to code-factory, when `cfl doctor --repo` reports FACTORY.md missing or invalid, or when a scaffolded FACTORY.md still has TODOs.
+description: Write or finish a repo's docs/code-factory/FACTORY.md — the contract the code factory follows in that repo (setup, test, lint and one-test commands, forbidden and decision paths, limits, and what is particular about working there). Use when onboarding a repo to code-factory, when `cfl doctor --repo` reports FACTORY.md missing or invalid, or when a FACTORY.md written from code-factory's template (cfl onboard --scaffold, or cfl try's override) should become the repo's own.
 ---
 
 # Onboard a repo to the code factory
