@@ -64,8 +64,11 @@ def up(_: argparse.Namespace) -> int:
 
 def run_try(args: argparse.Namespace) -> int:
     try:
-        confirm = (lambda _: True) if args.yes else (try_it.ask_yes_no if sys.stdin.isatty() else None)
-        return try_it.run(lambda: up(args), confirm=confirm)
+        ask = input if sys.stdin.isatty() else None
+        return try_it.run(lambda: up(args), ask=ask, yes=args.yes, repo=args.repo, task=args.task)
+    except EOFError, KeyboardInterrupt:
+        print("\ncfl: cancelled; nothing was submitted", file=sys.stderr)
+        return 1
     except (try_it.Refused, onboard.Refused, config.Invalid) as error:
         print(f"cfl: {error}", file=sys.stderr)
         return 1
@@ -441,10 +444,12 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("up", help="start the state, apply the schema, start the daemon").set_defaults(func=up)
     p = sub.add_parser(
         "try",
-        help="see it work in ten minutes: a small private repo of yours (<you>/splitbill-try) with a real bug, "
-        "onboarded as project 'try' and handed to the factory",
+        help="see it work in ten minutes: on a demo repo it makes for you (<you>/splitbill-try, a real bug), "
+        "or on a repo of yours with a task you describe; it asks which",
     )
-    p.add_argument("--yes", action="store_true", help="make the repo without asking")
+    p.add_argument("--yes", action="store_true", help="the demo repo, without asking")
+    p.add_argument("--repo", help="a repo of yours instead (a checkout's path, or owner/name), with --task")
+    p.add_argument("--task", help="what the factory should do in --repo: a bug to fix or a feature to add")
     p.set_defaults(func=run_try)
     sub.add_parser(
         "down", help="stop the daemon and the state (the data stays); mid-step, prefer cfl restart"

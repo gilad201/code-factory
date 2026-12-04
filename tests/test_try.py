@@ -1,9 +1,11 @@
-"""`cfl try`: a private repo of your own from the bundled splitbill, onboarded as [projects.try], the factory
-started and handed its bug. GitHub is faked here (gh); git is real, against a local bare origin."""
+"""`cfl try`: its menu; option 1, a private repo of your own from the bundled splitbill, onboarded as
+[projects.try] and handed its bug; option 2, your task on a repo of yours. GitHub is faked here (gh); git is
+real, against local bare origins."""
 
 import subprocess
 
 import pytest
+from conftest import make_repo
 
 from cfl import config, factory_md, projects, try_it
 
@@ -48,7 +50,7 @@ def factory(conn, pg_dsn, monkeypatch):
 
 def go(gh, lines=None, start=lambda: 0):
     lines = [] if lines is None else lines
-    return try_it.run(start, out=lines.append, sh=gh, confirm=lambda _: True), "\n".join(lines)
+    return try_it.run(start, out=lines.append, sh=gh, yes=True), "\n".join(lines)
 
 
 @pytest.mark.pg
@@ -90,7 +92,7 @@ def test_a_repo_already_on_github_is_cloned_not_made_again(factory, tmp_path):
 
 def test_without_gh_signed_in_it_says_what_to_do(tmp_path):
     with pytest.raises(try_it.Refused, match="gh auth login"):
-        try_it.run(lambda: 0, out=lambda _: None, sh=FakeGh(tmp_path, signed_in=False))
+        try_it.run(lambda: 0, out=lambda _: None, sh=FakeGh(tmp_path, signed_in=False), yes=True)
     assert not config.file_path().exists(), "nothing is written"
 
 
@@ -107,27 +109,122 @@ def test_the_bundled_repo_has_its_bug_and_a_valid_factory_md():
     assert "return [share] * people" in core, "the bug cfl try hands the factory is still there"
 
 
-def test_no_makes_nothing_and_writes_nothing(tmp_path):
-    gh, asked = FakeGh(tmp_path / "origins"), []
-    with pytest.raises(try_it.Refused, match="nothing was made"):
-        try_it.run(lambda: 0, out=lambda _: None, sh=gh, confirm=lambda q: asked.append(q) or False)
-    assert asked and "private repo me/splitbill-try" in asked[0]
+def answers(*typed):
+    """An `ask` that types these answers in turn, and records the questions."""
+    asked, queue = [], list(typed)
+
+    def ask(question):
+        asked.append(question)
+        return queue.pop(0)
+
+    return ask, asked
+
+
+def test_the_menu_offers_three_ways_and_nothing_makes_nothing(tmp_path):
+    gh, lines = FakeGh(tmp_path / "origins"), []
+    ask, _ = answers("3")
+    assert try_it.run(lambda: 0, out=lines.append, sh=gh, ask=ask) == 0
+    menu = "\n".join(lines)
+    assert "1. On a demo repo: a new private me/splitbill-try on GitHub" in menu and "2. On a repo of yours" in menu
+    assert "Nothing was made" in menu
     assert ["repo", "create"] not in gh.calls and not try_it.root().exists() and not config.file_path().exists()
 
 
-def test_with_no_one_to_ask_it_refuses_rather_than_make_a_repo(tmp_path):
+def test_a_choice_that_isnt_one_two_or_three_is_refused(tmp_path):
+    with pytest.raises(try_it.Refused, match="expected 1, 2 or 3"):
+        try_it.run(lambda: 0, out=lambda _: None, sh=FakeGh(tmp_path), ask=answers("4")[0])
+
+
+def test_with_no_one_to_ask_and_no_flags_it_refuses(tmp_path):
     gh = FakeGh(tmp_path / "origins")
-    with pytest.raises(try_it.Refused, match="cfl try --yes"):
-        try_it.run(lambda: 0, out=lambda _: None, sh=gh, confirm=None)
+    with pytest.raises(try_it.Refused, match=r"cfl try --yes.*--repo R --task TEXT"):
+        try_it.run(lambda: 0, out=lambda _: None, sh=gh)
     assert ["repo", "create"] not in gh.calls and not config.file_path().exists()
 
 
 @pytest.mark.pg
-def test_a_repo_that_exists_needs_no_question(factory, tmp_path):
+def test_enter_at_the_menu_is_the_demo_repo(factory, tmp_path):
     gh = FakeGh(tmp_path / "origins")
-    go(gh)
-    def never(_):
-        raise AssertionError("asked about a repo that exists")
-    assert try_it.run(lambda: 0, out=lambda _: None, sh=gh, confirm=never) == 0
-    subprocess.run(["rm", "-rf", str(try_it.root())], check=True)
-    assert try_it.run(lambda: 0, out=lambda _: None, sh=gh, confirm=never) == 0, "on GitHub only: cloned, no question"
+    assert try_it.run(lambda: 0, out=lambda _: None, sh=gh, ask=answers("")[0]) == 0
+    assert ["repo", "create"] in gh.calls and projects.get("try").allow == ("me/splitbill-try",)
+
+
+# Option 2: a repo of yours ----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def mine(tmp_path):
+    """acme/api: a checkout with an origin and no FACTORY.md, a Python (uv) repo."""
+    return make_repo(tmp_path, "api", {"pyproject.toml": "[project]\nname = 'api'\n", "README.md": "api"})
+
+
+@pytest.mark.pg
+def test_your_repo_gets_a_project_a_guessed_factory_md_in_overrides_and_your_task(factory, tmp_path, mine):
+    lines = []
+    ask, asked = answers("2", str(mine), "add a /health endpoint", "")
+    assert try_it.run(lambda: 0, out=lines.append, sh=FakeGh(tmp_path / "gh"), ask=ask) == 0
+    out = "\n".join(lines)
+    assert asked[-1].strip().startswith("Submit it?")
+    assert "repo:       acme/api" in out and "project:    api (new: [projects.api]" in out
+    assert "a starting one guessed from its files (python (uv))" in out
+    assert projects.get("api").allow == ("acme/api",) and projects.get("api").root == mine.parent
+    override = factory_md.override_folder("api") / "FACTORY.md"
+    assert factory_md.parse(override.read_text()).checks["test"] == "uv run pytest -q"
+    assert not (mine / factory_md.RELATIVE).exists(), "nothing is written into the repo"
+    assert factory_md.load(mine) is not None, "the factory now has a FACTORY.md for it"
+    (task_id, title, project), = factory.execute("SELECT id, title, project FROM tasks").fetchall()
+    assert (title, project) == ("add a /health endpoint", "api") and f"cfl status {task_id}" in out
+
+
+@pytest.mark.pg
+def test_saying_no_at_submit_writes_nothing(factory, tmp_path, mine):
+    lines = []
+    ask, _ = answers("2", str(mine), "add a /health endpoint", "n")
+    assert try_it.run(lambda: 0, out=lines.append, sh=FakeGh(tmp_path / "gh"), ask=ask) == 0
+    assert "Nothing was submitted" in lines[-1]
+    assert not config.file_path().exists() and not factory_md.override_folder("api").exists()
+    assert factory.execute("SELECT count(*) FROM tasks").fetchone() == (0,)
+
+
+@pytest.mark.pg
+def test_a_repo_in_your_projects_with_its_own_factory_md_changes_no_settings(factory, tmp_path):
+    checkout = make_repo(tmp_path, "web", {"docs/code-factory/FACTORY.md": (try_it.TEMPLATE / "docs/code-factory/FACTORY.md").read_text()})
+    config.file_path().parent.mkdir(parents=True, exist_ok=True)
+    config.file_path().write_text(f'[projects.shop]\nroot = "{checkout.parent}"\nallow = ["acme/web"]\n')
+    before = config.file_path().read_text()
+    lines = []
+    assert try_it.run(lambda: 0, out=lines.append, sh=FakeGh(tmp_path / "gh"), repo="acme/web", task="fix the footer") == 0
+    out = "\n".join(lines)
+    assert "project:    shop\n" in out + "\n" and "the repo's own (origin/main)" in out
+    assert config.file_path().read_text() == before and not factory_md.override_folder("web").exists()
+    assert factory.execute("SELECT project FROM tasks").fetchone() == ("shop",)
+
+
+@pytest.mark.pg
+def test_owner_name_not_here_is_cloned_into_the_try_folder(factory, tmp_path):
+    gh = FakeGh(tmp_path / "origins")
+    seed = tmp_path / "seed"
+    subprocess.run(["git", "init", "-q", "-b", "main", str(seed)], check=True)
+    (seed / "go.mod").write_text("module x\n")
+    subprocess.run(["git", "-C", str(seed), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(seed), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"], check=True)
+    subprocess.run(["git", "clone", "-q", "--bare", str(seed), str(gh.origin("me/tool"))], check=True)
+    lines = []
+    assert try_it.run(lambda: 0, out=lines.append, sh=gh, repo="me/tool", task="add a --version flag") == 0
+    assert (try_it.root() / "tool" / "go.mod").is_file() and "(go)" in "\n".join(lines)
+    assert projects.get("tool").allow == ("me/tool",)
+
+
+@pytest.mark.parametrize(
+    ("repo", "why"),
+    [("not a repo at all", "checkout's path, or owner/name"), (".", None)],
+)
+def test_a_repo_that_cant_be_used_is_refused(tmp_path, monkeypatch, repo, why):
+    monkeypatch.chdir(tmp_path)  # "." is a folder that isn't a git checkout
+    with pytest.raises(try_it.Refused, match=why or "isn't a git checkout"):
+        try_it.run(lambda: 0, out=lambda _: None, sh=FakeGh(tmp_path), repo=repo, task="x")
+
+
+def test_flags_without_a_terminal_need_both(tmp_path):
+    with pytest.raises(try_it.Refused, match="go together"):
+        try_it.run(lambda: 0, out=lambda _: None, sh=FakeGh(tmp_path), repo="acme/api")
