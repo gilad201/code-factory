@@ -67,10 +67,18 @@ uv tool install factory-floor
 cfl try
 ```
 
-`cfl try` makes a small private repo of yours on GitHub (`<you>/splitbill-try`, a Python CLI with a real
-rounding bug), onboards it as its own project, starts the factory and hands it the bug. About ten minutes
-later there is a draft PR in that repo, and nothing of yours was touched. It asks before it makes the
-repo (`--yes` skips the question), and prints how to remove it all.
+`cfl try` asks how you want to try it:
+
+1. **On a demo repo:** it makes a private `<you>/splitbill-try` on your GitHub (a small Python CLI with
+   a real rounding bug), onboards it as its own project, starts the factory and hands it the bug. A few
+   minutes later there's a PR in that repo.
+2. **On a repo of yours:** give a checkout's path or `owner/name` and say what to do. A repo without a
+   FACTORY.md gets a starting one guessed from its files, written to your own overrides folder
+   (`~/.code-factory/overrides/`), not into the repo.
+3. **Nothing.**
+
+It shows what it will do before it does it. `cfl try --yes` is the demo without asking, and
+`cfl try --repo R --task "..."` is option 2 without asking.
 
 ## Quick start
 
@@ -90,7 +98,7 @@ The dashboard is at http://127.0.0.1:7600.
 | Action | Command |
 |---|---|
 | Onboard a project | `cfl onboard [--project ID] [--root DIR] [--repo R]... [--name N] [--about TEXT] [--guide FILE] [--scaffold] [--yes] [--dry-run]` |
-| Try it on a repo of its own | `cfl try [--yes]` (`<you>/splitbill-try`, project `try`) |
+| Try it | `cfl try` (asks) · `cfl try --yes` (the demo repo) · `cfl try --repo R --task TEXT` |
 | Start / stop / restart | `cfl up` · `cfl down` · `cfl restart` (waits for running steps, then down and up) |
 | Check the machine, a repo | `cfl doctor` · `cfl doctor --repo PATH` |
 | Tasks | `cfl add "text" [--project ID] [--pipeline plan,develop]` · `cfl status [-s open]` · `cfl status ID` · `cfl retry ID` · `cfl accept ID --reason TEXT` · `cfl pause ID` · `cfl resume ID` · `cfl stop ID` · `cfl close ID --reason TEXT` |

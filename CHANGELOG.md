@@ -8,9 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- `cfl try`: see the factory work on a small private repo of your own (`<you>/splitbill-try`, a Python
-  CLI with a real bug), onboarded as project `try` and handed the bug, without touching your repos.
-  It asks before it makes the repo; `--yes` skips the question.
+- `cfl try`: see the factory work in a few minutes. It asks how: on a private demo repo it makes for
+  you (`<you>/splitbill-try`, a Python CLI with a real bug), or on a repo of yours with a task you
+  describe (a starting FACTORY.md goes to your overrides folder when the repo has none), or not at all.
+  `--yes` is the demo without asking, `--repo R --task TEXT` is your repo without asking.
 - `cfl status ID`: one task's steps, PRs, cost and what it waits for.
 
 ### Fixed
