@@ -4,6 +4,9 @@ It makes a small private repo, <you>/splitbill-try, from the copy bundled here (
 with a real rounding bug), clones it into ~/.code-factory/try/, onboards it as [projects.try], starts the
 factory and hands it the bug. The draft PR it opens is in your repo, so you can merge it, or not.
 
+It asks before making the repo (`--yes` doesn't). No means nothing is made or written at all; with no
+terminal to ask in and no `--yes`, it refuses rather than make a repo nobody agreed to.
+
 Run again, it reuses the repo and the project, and adds the bug only when the project has no task yet.
 """
 
@@ -54,16 +57,30 @@ def copy_template(dest: Path) -> None:
     (dest / "gitignore").rename(dest / ".gitignore")  # shipped without the dot, so packaging keeps it
 
 
-def make_repo(owner: str, out=print, run=subprocess.run) -> Path:
+Confirm = Callable[[str], bool] | None  # asks yes/no; None: there is no one to ask
+
+
+def ask_yes_no(question: str) -> bool:
+    return input(f"{question} [Y/n] ").strip().lower() in ("", "y", "yes")
+
+
+def make_repo(owner: str, out=print, run=subprocess.run, confirm: Confirm = None) -> Path:
     """The checkout of <owner>/splitbill-try: the one already here, a clone of the one on GitHub, else a new
-    private repo made from the bundled copy."""
+    private repo made from the bundled copy, once the person says yes."""
     checkout = root() / REPO
     full = f"{owner}/{REPO}"
     if (checkout / ".git").is_dir():
         out(f"  {full}: using {onboard.home_short(checkout)}")
         return checkout
-    root().mkdir(parents=True, exist_ok=True)
     exists = run(["gh", "repo", "view", full, "--json", "name"], capture_output=True, text=True, check=False)
+    if exists.returncode != 0:
+        if confirm is None:
+            raise Refused(f"cfl try makes a private repo {full} on your GitHub, and there's no terminal to ask in:"
+                          " run `cfl try --yes` to go ahead")
+        if not confirm(f"cfl try will make a private repo {full} on your GitHub (delete it any time). Go on?"):
+            raise Refused("nothing was made or changed. To try the factory on a repo of your own instead:"
+                          " `cfl onboard`, then `cfl up`")
+    root().mkdir(parents=True, exist_ok=True)
     if exists.returncode == 0:
         _sh(run, "gh", "repo", "clone", full, str(checkout))
         out(f"  {full}: cloned your existing repo into {onboard.home_short(checkout)}")
@@ -80,11 +97,11 @@ def make_repo(owner: str, out=print, run=subprocess.run) -> Path:
     return checkout
 
 
-def run(start: Callable[[], int], out=print, sh=subprocess.run) -> int:
+def run(start: Callable[[], int], out=print, sh=subprocess.run, confirm: Confirm = None) -> int:
     """Make the repo, onboard it, start the factory (`start`, i.e. cfl up) and hand it the first task."""
     out("cfl try: a small repo of your own, onboarded, with a real bug handed to the factory\n")
     owner = login(sh)
-    make_repo(owner, out, sh)
+    make_repo(owner, out, sh, confirm)
     lines: list[str] = []
     onboard.run(
         str(root()), "splitbill (cfl try)", "a tiny Python CLI that splits a bill, made to try the factory on",

@@ -64,7 +64,8 @@ def up(_: argparse.Namespace) -> int:
 
 def run_try(args: argparse.Namespace) -> int:
     try:
-        return try_it.run(lambda: up(args))
+        confirm = (lambda _: True) if args.yes else (try_it.ask_yes_no if sys.stdin.isatty() else None)
+        return try_it.run(lambda: up(args), confirm=confirm)
     except (try_it.Refused, onboard.Refused, config.Invalid) as error:
         print(f"cfl: {error}", file=sys.stderr)
         return 1
@@ -438,11 +439,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="cfl", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("up", help="start the state, apply the schema, start the daemon").set_defaults(func=up)
-    sub.add_parser(
+    p = sub.add_parser(
         "try",
         help="see it work in ten minutes: a small private repo of yours (<you>/splitbill-try) with a real bug, "
         "onboarded as project 'try' and handed to the factory",
-    ).set_defaults(func=run_try)
+    )
+    p.add_argument("--yes", action="store_true", help="make the repo without asking")
+    p.set_defaults(func=run_try)
     sub.add_parser(
         "down", help="stop the daemon and the state (the data stays); mid-step, prefer cfl restart"
     ).set_defaults(func=down)

@@ -48,7 +48,7 @@ def factory(conn, pg_dsn, monkeypatch):
 
 def go(gh, lines=None, start=lambda: 0):
     lines = [] if lines is None else lines
-    return try_it.run(start, out=lines.append, sh=gh), "\n".join(lines)
+    return try_it.run(start, out=lines.append, sh=gh, confirm=lambda _: True), "\n".join(lines)
 
 
 @pytest.mark.pg
@@ -105,3 +105,29 @@ def test_the_bundled_repo_has_its_bug_and_a_valid_factory_md():
     assert factory_md.parse(text).checks["test"] == "uv run pytest -q"
     core = (try_it.TEMPLATE / "src/splitbill/core.py").read_text()
     assert "return [share] * people" in core, "the bug cfl try hands the factory is still there"
+
+
+def test_no_makes_nothing_and_writes_nothing(tmp_path):
+    gh, asked = FakeGh(tmp_path / "origins"), []
+    with pytest.raises(try_it.Refused, match="nothing was made"):
+        try_it.run(lambda: 0, out=lambda _: None, sh=gh, confirm=lambda q: asked.append(q) or False)
+    assert asked and "private repo me/splitbill-try" in asked[0]
+    assert ["repo", "create"] not in gh.calls and not try_it.root().exists() and not config.file_path().exists()
+
+
+def test_with_no_one_to_ask_it_refuses_rather_than_make_a_repo(tmp_path):
+    gh = FakeGh(tmp_path / "origins")
+    with pytest.raises(try_it.Refused, match="cfl try --yes"):
+        try_it.run(lambda: 0, out=lambda _: None, sh=gh, confirm=None)
+    assert ["repo", "create"] not in gh.calls and not config.file_path().exists()
+
+
+@pytest.mark.pg
+def test_a_repo_that_exists_needs_no_question(factory, tmp_path):
+    gh = FakeGh(tmp_path / "origins")
+    go(gh)
+    def never(_):
+        raise AssertionError("asked about a repo that exists")
+    assert try_it.run(lambda: 0, out=lambda _: None, sh=gh, confirm=never) == 0
+    subprocess.run(["rm", "-rf", str(try_it.root())], check=True)
+    assert try_it.run(lambda: 0, out=lambda _: None, sh=gh, confirm=never) == 0, "on GitHub only: cloned, no question"
