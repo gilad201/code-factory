@@ -191,10 +191,13 @@ def factory_md_plan(checkout: Path, sh=subprocess.run) -> tuple[str, str | None]
     except factory_md.Invalid as error:
         raise Refused(f"the repo's FACTORY.md on origin/{base} is invalid: {error}") from None
     folder = factory_md.override_folder(checkout.name)
-    stack = onboard.detect(checkout)["stack"]
-    what = f"a starting one guessed from its files ({stack}), written to {onboard.home_short(folder / 'FACTORY.md')}"
-    if stack == "unknown":
-        what += "\n    (no stack found: its checks are TODO and will fail; fill them in first, or the PR waits)"
+    found = onboard.detect(checkout)
+    what = (f"code-factory's template, with commands from its files ({found['stack']}), written to"
+            f" {onboard.home_short(folder / 'FACTORY.md')}")
+    if "test" in found["missing"]:
+        what += "\n              no test command found: the PR will ask you to check the change by hand"
+    elif found["missing"]:
+        what += f"\n              not found, so skipped: {', '.join(found['missing'])}"
     return what, onboard.scaffold(checkout, base)
 
 

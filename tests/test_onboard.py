@@ -21,7 +21,7 @@ def checkout(root, name, owner="acme", files=()):
 def root(tmp_path):
     root = tmp_path / "code"
     root.mkdir()
-    checkout(root, "api", files=["uv.lock", "pyproject.toml"])
+    checkout(root, "api", files=["uv.lock", "pyproject.toml", "tests"])
     checkout(root, "web", files=["package.json", "pnpm-lock.yaml"])
     checkout(root, "unrelated", owner="someone-else")
     return root
@@ -127,14 +127,40 @@ def test_a_dry_run_writes_nothing(root):
 
 
 @pytest.mark.parametrize(
-    ("files", "stack"),
-    [(["pnpm-lock.yaml"], "pnpm"), (["package.json"], "npm"), (["go.mod"], "go"), (["Cargo.toml"], "rust"), ([], "unknown")],
+    ("files", "stack", "checks", "missing"),
+    [
+        ({"pnpm-lock.yaml": "", "package.json": '{"scripts": {"test": "vitest", "lint": "eslint ."}}'}, "pnpm",
+         {"test": "pnpm test", "lint": "pnpm lint"}, []),
+        ({"package.json": '{"scripts": {"test": "echo \\"Error: no test specified\\" && exit 1"}}'}, "npm", {}, ["test", "lint"]),
+        ({"yarn.lock": "", "package.json": '{"scripts": {"lint": "eslint", "typecheck": "tsc"}}'}, "yarn",
+         {"lint": "yarn lint", "typecheck": "yarn typecheck"}, ["test"]),
+        ({"pyproject.toml": "[dependency-groups]\ndev = ['pytest', 'ruff']\n"}, "python (uv)",
+         {"test": "uv run pytest -q", "lint": "uv run ruff check {changed:*.py}"}, []),
+        ({"requirements.txt": "flask\npytest\n"}, "python (pip)", {"test": "uv run --no-project pytest -q"}, ["lint"]),
+        ({"go.mod": ""}, "go", {"test": "go test ./...", "lint": "go vet ./..."}, []),
+        ({"Cargo.toml": ""}, "rust", {"test": "cargo test"}, []),
+        ({"Gemfile": "gem 'rubocop'\n", "spec/x_spec.rb": ""}, "ruby", {"test": "bundle exec rspec", "lint": "bundle exec rubocop"}, []),
+        ({"Makefile": "test:\n\tpytest\n"}, "make", {"test": "make test"}, ["lint"]),
+        ({}, "unknown", {}, ["test", "lint"]),
+    ],
 )
-def test_every_scaffold_parses(tmp_path, files, stack):
-    for name in files:
-        (tmp_path / name).write_text("")
-    assert onboard.detect(tmp_path)["stack"] == stack
-    factory_md.parse(onboard.scaffold(tmp_path))
+def test_a_scaffold_uses_only_commands_the_repo_shows_and_always_parses(tmp_path, files, stack, checks, missing):
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    found = onboard.detect(tmp_path)
+    assert (found["stack"], found["missing"]) == (stack, missing)
+    assert checks.items() <= found["checks"].items()
+    spec = factory_md.parse(onboard.scaffold(tmp_path, "trunk"))
+    assert spec.base_branch == "trunk" and "{path}" in spec.test_one
+    assert spec.untested_paths == (["**"] if "test" in missing else []), "no test runner: a person checks"
+    assert ".env" in spec.forbidden_paths and "**/migrations/**" in spec.decision_paths
+    assert spec.limits["new_dependencies"] is False and "## Tests" in spec.body
+
+
+def test_the_template_is_one_readable_file_in_the_package():
+    text = onboard.TEMPLATE.read_text()
+    assert "${setup}" in text and "${checks}" in text and "# Working in this repo" in text
 
 
 def test_the_owner_is_the_last_two_segments_of_any_origin_url():

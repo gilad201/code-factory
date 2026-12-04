@@ -155,7 +155,7 @@ def test_enter_at_the_menu_is_the_demo_repo(factory, tmp_path):
 @pytest.fixture
 def mine(tmp_path):
     """acme/api: a checkout with an origin and no FACTORY.md, a Python (uv) repo."""
-    return make_repo(tmp_path, "api", {"pyproject.toml": "[project]\nname = 'api'\n", "README.md": "api"})
+    return make_repo(tmp_path, "api", {"pyproject.toml": "[project]\nname = 'api'\n[dependency-groups]\ndev = ['pytest']\n", "README.md": "api"})
 
 
 @pytest.mark.pg
@@ -166,7 +166,7 @@ def test_your_repo_gets_a_project_a_guessed_factory_md_in_overrides_and_your_tas
     out = "\n".join(lines)
     assert asked[-1].strip().startswith("Submit it?")
     assert "repo:       acme/api" in out and "project:    api (new: [projects.api]" in out
-    assert "a starting one guessed from its files (python (uv))" in out
+    assert "code-factory's template, with commands from its files (python (uv))" in out
     assert projects.get("api").allow == ("acme/api",) and projects.get("api").root == mine.parent
     override = factory_md.override_folder("api") / "FACTORY.md"
     assert factory_md.parse(override.read_text()).checks["test"] == "uv run pytest -q"
