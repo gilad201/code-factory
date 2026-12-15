@@ -132,3 +132,56 @@ def test_a_checkpoint_answer_continues_skips_or_becomes_a_note(conn):
     assert "review" not in conn.execute("SELECT pipeline FROM tasks WHERE id = %s", (task_id,)).fetchone()[0]
     assert [n["text"] for n in steer.notes(conn, task_id)] == ["use smaller commits"]
     assert ops.unhold(conn, task_id)["stop_after"] == []
+
+
+SPLITBILL_RULES = (steps.__file__.rsplit("/", 1)[0] + "/try_repo/docs/code-factory/FACTORY.md")
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    """acme/api with splitbill's FACTORY.md on origin/main: forbidden .github/** and uv.lock, decision
+    pyproject.toml, max_files 10."""
+    from conftest import make_repo
+
+    from cfl import paths
+
+    with open(SPLITBILL_RULES) as rules:
+        checkout = make_repo(tmp_path, "api", {"docs/code-factory/FACTORY.md": rules.read()})
+    monkeypatch.setattr(paths, "known_repos", lambda root=None: {"acme/api": checkout})
+    return checkout
+
+
+@pytest.mark.pg
+def test_only_the_developer_lifts_a_named_rule_for_one_task_and_every_step_sees_it(conn, repo):
+    from cfl import factory_md
+
+    task_id = store.add_task(conn, "update the CI", repos=["acme/api"])
+    other = store.add_task(conn, "something else", repos=["acme/api"])
+    reply = ops.tell(conn, task_id, "fix the workflow", allow=[".github/**", "pyproject.toml"], limits=["max_files=40"])
+    assert reply["lifted"] == {"forbidden_paths": [".github/**"], "decision_paths": ["pyproject.toml"], "limits": {"max_files": 40}}
+    assert "lifted for this task" in steer.notes(conn, task_id)[0]["text"], "the step reads it in the note too"
+    spec = steer.for_task(conn, task_id, factory_md.load(repo))
+    assert spec.forbidden_paths == ["uv.lock"] and spec.decision_paths == [] and spec.limits["max_files"] == 40
+    assert steer.for_task(conn, other, factory_md.load(repo)).forbidden_paths == [".github/**", "uv.lock"], "one task only"
+    assert steer.describe(steer.lifted(conn, task_id)) == [
+        "forbidden path `.github/**` may be edited",
+        "decision path `pyproject.toml` needs no person first",
+        "limit `max_files` is 40",
+    ]
+
+
+@pytest.mark.pg
+def test_a_lift_must_name_a_rule_the_repos_have_and_a_real_limit(conn, repo):
+    task_id = store.add_task(conn, "x", repos=["acme/api"])
+    for allow, limits, why in (
+        ([".github/workflows/ci.yml"], [], "have: \\['.github/\\*\\*', 'pyproject.toml', 'uv.lock'\\]"),
+        ([], ["max_files=0"], "whole number above 0"),
+        ([], ["speed=fast"], "expected KEY=VALUE"),
+        ([], ["new_dependencies=maybe"], "true or false"),
+    ):
+        with pytest.raises(ops.Refused, match=why):
+            ops.tell(conn, task_id, "go", allow=allow, limits=limits)
+    assert steer.lifted(conn, task_id) == {} and steer.notes(conn, task_id) == [], "a refused lift adds no note"
+    unclassified = store.add_task(conn, "y")
+    with pytest.raises(ops.Refused, match="no repos yet"):
+        ops.tell(conn, unclassified, "go", allow=[".github/**"])

@@ -130,11 +130,16 @@ def build() -> MCPServer:
         return call_task(ops.close, task_id, reason, ops.CLI_USER)
 
     @server.tool()
-    def tell(task_id: str, text: str) -> dict[str, Any]:
+    def tell(
+        task_id: str, text: str, allow: list[str] | None = None, limits: list[str] | None = None
+    ) -> dict[str, Any]:
         """Give a task the developer's note (their words, never yours): a running plan, develop or review run gets
         it at its next tool call, else the next one reads it. It works inside FACTORY.md's rules; each step says
-        in developer_notes what it did about each note. Only on the developer's request."""
-        return call(ops.tell, task_id, text, ops.CLI_USER)
+        in developer_notes what it did about each note. Only on the developer's request.
+        allow / limits lift FACTORY.md rules for this task only: allow names forbidden or decision path entries
+        exactly as FACTORY.md has them, limits are KEY=VALUE (max_files=40, new_dependencies=true). The PR lists
+        them. Only when the developer explicitly asks to lift that rule, never on your own."""
+        return call(ops.tell, task_id, text, ops.CLI_USER, allow, limits)
 
     @server.tool()
     def skip(task_id: str, steps: list[str]) -> dict[str, Any]:
