@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from cfl import (
+    attach,
     claude,
     config,
     daemon,
@@ -269,6 +270,20 @@ def steer_op(args: argparse.Namespace) -> int:
     else:
         print(f"{args.task_id} runs: {' → '.join(reply['pipeline']) or '(classify picks the steps)'}")
     return 0
+
+
+def run_attach(args: argparse.Namespace) -> int:
+    if not sys.stdin.isatty():
+        print("cfl: attach opens an interactive Claude session: run it in a terminal", file=sys.stderr)
+        return 1
+    try:
+        return attach.run(args.task_id, args.step, explore=args.explore)
+    except (attach.Refused, ops.Refused) as error:
+        print(f"cfl: {error}", file=sys.stderr)
+        return 1
+    except (EOFError, KeyboardInterrupt):
+        print("\ncfl: attach ended", file=sys.stderr)
+        return 1
 
 
 def rename(args: argparse.Namespace) -> int:
@@ -592,6 +607,15 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("task_id")
         p.add_argument("what", metavar="STEP", nargs="*" if name == "unhold" else "+")
         p.set_defaults(func=steer_op, op=op)
+    p = sub.add_parser(
+        "attach",
+        help="take over a task's plan or develop session in your terminal (a copy; plan read-only), or explore it "
+        "with --explore; on exit your changes go to review and checks, and what you decided becomes notes",
+    )
+    p.add_argument("task_id")
+    p.add_argument("step", nargs="?", choices=attach.SESSION_STEPS, help="whose session: the latest of either by default")
+    p.add_argument("--explore", action="store_true", help="a read-only session of your own in the task's folder")
+    p.set_defaults(func=run_attach)
     p = sub.add_parser("rename", help="give a task your own short name (classify then keeps it); names work as ids")
     p.add_argument("task_id")
     p.add_argument("name", help="1-5 lowercase words joined by hyphens, like split-rounding")

@@ -55,4 +55,6 @@ def ask(prompt: str, *, model: str, **kwargs) -> claude.Answer:
     if backend != "claude":
         kwargs.pop("inbox", None)  # no way into a running run: its notes wait for the next step
         kwargs.pop("keep_session", None)  # nothing for cfl attach to resume
+        if kwargs.get("resume"):
+            raise claude.ClaudeFailed(f"{model}: resuming a Claude session needs a claude model")
     return BACKENDS[backend](prompt, model=name, **kwargs)

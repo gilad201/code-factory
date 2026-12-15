@@ -72,6 +72,7 @@ def ask(
     log: Callable[[str], None] | None = None,
     inbox: Callable[[], list[str]] | None = None,
     keep_session: bool = False,
+    resume: str | None = None,
 ) -> Answer:
     argv = [
         os.environ.get("CFL_CLAUDE", "claude"),
@@ -84,6 +85,8 @@ def ask(
     ]
     if not keep_session:  # a kept one (plan, develop, explore) is what `cfl attach` resumes
         argv.append("--no-session-persistence")
+    if resume:  # read a session's conversation, as a copy that isn't kept: the session itself stays as it was
+        argv += ["--resume", resume, "--fork-session"]
     if connector_tools:
         # no --strict-mcp-config and no --tools: either one hides the claude.ai connectors. The connector
         # tools are deferred, so ToolSearch must be allowed to load them; dontAsk refuses everything else.
