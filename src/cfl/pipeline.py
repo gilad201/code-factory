@@ -4,6 +4,11 @@ A pipeline is classify, then the task's steps in order. Steps before the first p
 for the task (plan); the per-repo steps run for each unit (develop ... ready), in the
 units' depends_on order; steps after them run once more for the task (learn, post).
 
+A person can redo a step (`cfl redo`, Task.redo): it runs once more where the pipeline reaches it, plan and
+develop as their next round (a redone plan is approved again, then develop gets a new round), review and
+checks in their round, and what follows comes from the usual loops (a new develop round runs review, checks
+and pr again; a review asking for changes, or failed checks, gets another develop round).
+
 A person can hold a task after some steps (`cfl hold`, Task.stop_after): each finished run of one asks a
 `checkpoint` before anything else about it, and any answer goes on (ops.answer applies a skip or keeps an
 instruction for the next steps).
@@ -75,6 +80,8 @@ REWORK_STEPS = frozenset({"develop", "checks"})
 MAX_ROUNDS = 2  # the default for limits.cycles
 AFTER_GATES = {"plan": "plan_approval", "ready": "pr_human_review"}
 BEFORE_GATES = {"post": "post_review"}
+REDO_STEPS = ("plan", "develop", "review", "checks")  # what cfl redo runs again
+NEW_ROUND = frozenset({"plan", "develop"})  # a redo of these is their next round; review and checks rerun theirs
 CHECKPOINT = "checkpoint"  # cfl hold's stop after a step: before that step's own gate, if it has one
 
 
@@ -86,6 +93,7 @@ class Task:
     linear: bool = False  # the task's own switch for Linear sync
     retried_after: int = 0  # the id of the last step run when a person retried the task; 0: never
     stop_after: tuple[str, ...] = ()  # cfl hold: a checkpoint decision after each run of these steps
+    redo: tuple[tuple[str, int], ...] = ()  # cfl redo: (step, the last run's id then): due until a newer run of it
 
 
 @dataclass(frozen=True)
@@ -442,6 +450,8 @@ def _pr_loop(snap: Snapshot, unit: Unit, rnd: int, loop: bool) -> Action | None:
 
 
 def _settle(snap: Snapshot, step: str, unit_id: int | None, rnd: int) -> Action | None:
+    if _redo_due(snap, step, unit_id):
+        return Start(step, unit_id, rnd + 1 if step in NEW_ROUND else rnd)
     run = _last(snap, step, unit_id, rnd)
     if run is None:
         return Start(step, unit_id, rnd)
@@ -517,6 +527,14 @@ def _reached_pr(snap: Snapshot, repo: str) -> bool:
     return dep is not None and any(
         r.unit_id == dep.id and r.step == "pr" and r.state == "finished" and not r.output.get("conflict")
         for r in snap.runs
+    )
+
+
+def _redo_due(snap: Snapshot, step: str, unit_id: int | None) -> bool:
+    """A redo the developer asked for that no run of the step (in this unit) has made since."""
+    return any(
+        s == step and not any(r.step == step and r.unit_id == unit_id and r.id > after for r in snap.runs)
+        for s, after in snap.task.redo
     )
 
 

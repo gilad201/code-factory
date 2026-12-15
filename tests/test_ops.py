@@ -653,6 +653,8 @@ def test_the_mcp_serves_the_tools_and_a_refusal_is_a_tool_error_with_why(conn, p
         "unskip",
         "hold",
         "unhold",
+        "redo",
+        "add_step",
         "status",
         "task",
         "decisions",

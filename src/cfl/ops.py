@@ -13,7 +13,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from cfl import agents, config, db, pipelines, projects, steer, store, workspace
-from cfl.pipeline import DEFAULT_PIPELINES
+from cfl.pipeline import DEFAULT_PIPELINES, REDO_STEPS
 from cfl.runner import Runner, inputs_log_dir, side_log
 
 ACTIVE = ("new", "ready", "running", "waiting")
@@ -1147,6 +1147,80 @@ def unhold(conn: psycopg.Connection, ref: str, steps: list[str] | None = None, w
     conn.execute("UPDATE tasks SET stop_after = %s, updated_at = now() WHERE id = %s", (held, tid))
     db.event(conn, "task_unheld", task_id=tid, after=held, by=who)
     return {"task_id": tid, "stop_after": held}
+
+
+# decisions a redo closes, as replaced by it; any other open one is answered first
+REDO_CLOSES = ("checkpoint", "pr_human_review", "review_dispute", "plan_approval")
+
+
+def redo(conn: psycopg.Connection, ref: str, step: str, note: str | None = None, who: str = CLI_USER) -> dict:
+    """Run a step of the task again, once, with an optional note: plan and develop as their next round (a new
+    plan is approved again, then develop gets a round), review and checks in theirs. What follows comes from
+    the pipeline's usual loops, and the PR updates."""
+    tid = task_id(conn, ref)
+    _require(conn, tid, (*ACTIVE, "paused", "failed"), "redo a step of")
+    if step not in REDO_STEPS:
+        raise Refused(f"redo {' | '.join(REDO_STEPS)}; {step!r} isn't one")
+    pipeline, _ = _route(conn, tid)
+    if step not in pipeline:
+        raise Refused(f"{step} isn't in the task's steps ({' → '.join(pipeline)}): `cfl unskip` or `cfl add-step` it")
+    if running := conn.execute(
+        "SELECT step FROM steps WHERE task_id = %s AND state = 'running' AND step <> 'linear' LIMIT 1", (tid,)
+    ).fetchone():
+        raise Refused(f"{running[0]} is running: redo once it ends, or `cfl pause` the task first")
+    if not conn.execute("SELECT 1 FROM steps WHERE task_id = %s AND step = %s", (tid, step)).fetchone():
+        raise Refused(f"{step} hasn't run yet: it runs when the task gets there")
+    open_ = conn.execute(
+        "SELECT id, kind FROM decisions WHERE task_id = %s AND answer IS NULL ORDER BY id", (tid,)
+    ).fetchall()
+    for decision_id, kind in open_:
+        if kind not in REDO_CLOSES or (kind == "plan_approval" and step != "plan"):
+            raise Refused(f"decision {decision_id} ({kind}) is open: answer it first (cfl decisions {decision_id})")
+    if note:
+        tell(conn, tid, note, who)
+    for decision_id, kind in open_:  # replaced by the redo; a plan's: its edit, so the new plan has the note
+        answer_text = (note or f"redo {step}") if kind == "plan_approval" else f"replaced: redo {step}"
+        conn.execute(
+            "UPDATE decisions SET answer = %s, answered_by = %s, answered_at = now() WHERE id = %s",
+            (answer_text, who, decision_id),
+        )
+    after = conn.execute("SELECT coalesce(max(id), 0) FROM steps WHERE task_id = %s", (tid,)).fetchone()[0]
+    marks = [[step, after]]
+    if step == "plan" and "develop" in pipeline:
+        marks.append(["develop", after])  # the new plan gets a new develop round, and so the rest
+    if step in ("review", "checks") and conn.execute(
+        "SELECT 1 FROM steps WHERE task_id = %s AND step = 'ready'", (tid,)
+    ).fetchone():
+        marks.append(["ready", after])  # the PR is looked at again, and a person reviews it again
+    conn.execute(
+        "UPDATE tasks SET redo = redo || %s::jsonb, updated_at = now() WHERE id = %s", (json.dumps(marks), tid)
+    )
+    state = conn.execute("SELECT state FROM tasks WHERE id = %s", (tid,)).fetchone()[0]
+    if state != "paused":
+        store.set_state(conn, tid, "ready", f"redo {step}")
+    db.event(conn, "step_redone", task_id=tid, step=step, after=after, by=who, note=bool(note))
+    then = {"plan": "a new plan to approve, then a new develop round", "develop": "a new develop round, then review, checks and the PR"}
+    return {"task_id": tid, "redo": step, "next": then.get(step, f"{step} runs again on the same code"), "state": state}
+
+
+def add_step(conn: psycopg.Connection, ref: str, step: str, after: str | None = None, who: str = CLI_USER) -> dict:
+    """Add a step to the task's pipeline: after `after` (classify: first), else where its kind has it."""
+    tid = task_id(conn, ref)
+    _require(conn, tid, (*ACTIVE, "paused", "failed"), "change")
+    known_step(step)
+    pipeline, skipped = _route(conn, tid)
+    if step in pipeline:
+        raise Refused(f"{step} is already in the task's steps (cfl redo runs it again)")
+    if after is None:
+        return unskip(conn, tid, [step], who)
+    if after == "classify":
+        at = 0
+    elif after in pipeline:
+        at = pipeline.index(after) + 1
+    else:
+        raise Refused(f"{after} isn't in the task's steps ({' → '.join(pipeline)})")
+    pipeline.insert(at, step)
+    return _set_route(conn, tid, pipeline, [s for s in skipped if s != step], who, "added", [step])
 
 
 def checkpoint_answer(conn: psycopg.Connection, decision_id: int, text: str, who: str) -> str:

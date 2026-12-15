@@ -739,3 +739,43 @@ def test_a_held_step_asks_a_checkpoint_before_its_gate_and_any_answer_goes_on():
     assert next_step(held) == [Decide("checkpoint", plan.id, None)]
     answered = Snapshot(held.task, held.units, held.runs, (Decision(1, "checkpoint", plan.id, answer="continue"),))
     assert next_step(answered) == [Decide("plan_approval", plan.id, None)], "then the plan's own gate"
+
+
+def redo(runs, marks, decisions=(), pipeline=("plan", "develop", "review", "checks", "pr", "ready", "learn")):
+    task = Task("t-1", "running", pipeline, redo=tuple(marks))
+    return next_step(Snapshot(task, (A,), tuple(runs), tuple(decisions)))
+
+
+def test_a_redone_develop_is_a_new_round_and_the_rest_follows_from_it():
+    plan = done("plan")
+    approved = Decision(next(ids), "plan_approval", plan.id, answer="approve")
+    runs = [done("classify"), plan] + [done(s, A.id) for s in ("develop", "review", "checks", "pr", "ready")]
+    after = runs[-1].id
+    assert redo(runs, [("develop", after)], [approved]) == [Start("develop", A.id, 2)]
+    runs.append(done("develop", A.id, 2))
+    assert redo(runs, [("develop", after)], [approved]) == [Start("review", A.id, 2)], "done: the mark is spent"
+    runs += [done("review", A.id, 2), done("checks", A.id, 2)]
+    assert redo(runs, [("develop", after)], [approved]) == [Start("pr", A.id, 2)]
+
+
+def test_a_redone_plan_is_approved_again_then_develop_gets_a_round():
+    plan = done("plan")
+    approved = Decision(next(ids), "plan_approval", plan.id, answer="approve")
+    runs = [done("classify"), plan, done("develop", A.id)]
+    marks = [("plan", runs[-1].id), ("develop", runs[-1].id)]
+    assert redo(runs, marks, [approved]) == [Start("plan", None, 2)]
+    again = done("plan", rnd=2)
+    runs.append(again)
+    assert redo(runs, marks, [approved]) == [Decide("plan_approval", again.id)]
+    yes = Decision(next(ids), "plan_approval", again.id, answer="approve")
+    assert redo(runs, marks, [approved, yes]) == [Start("develop", A.id, 2)]
+
+
+def test_a_redone_review_runs_in_its_round_and_ready_asks_again():
+    plan = done("plan")
+    approved = Decision(next(ids), "plan_approval", plan.id, answer="approve")
+    runs = [done("classify"), plan] + [done(s, A.id) for s in ("develop", "review", "checks", "pr", "ready")]
+    marks = [("review", runs[-1].id), ("ready", runs[-1].id)]
+    assert redo(runs, marks, [approved]) == [Start("review", A.id, 1)]
+    runs.append(done("review", A.id, output={"verdict": "approve"}))
+    assert redo(runs, marks, [approved]) == [Start("ready", A.id, 1)]

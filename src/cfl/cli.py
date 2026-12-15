@@ -33,6 +33,7 @@ from cfl import (
     try_it,
     workspace,
 )
+from cfl.pipeline import REDO_STEPS
 
 
 def pidfile() -> Path:
@@ -334,6 +335,29 @@ def run_attach(args: argparse.Namespace) -> int:
     except (EOFError, KeyboardInterrupt):
         print("\ncfl: attach ended", file=sys.stderr)
         return 1
+
+
+def redo_step(args: argparse.Namespace) -> int:
+    try:
+        with db.connect() as conn:
+            reply = ops.redo(conn, args.task_id, args.step, args.note, ops.CLI_USER)
+    except ops.Refused as error:
+        print(f"cfl: {error}", file=sys.stderr)
+        return 1
+    paused = " (the task is paused: cfl resume starts it)" if reply["state"] == "paused" else ""
+    print(f"{args.task_id}: {args.step} again: {reply['next']}{paused}")
+    return 0
+
+
+def add_step(args: argparse.Namespace) -> int:
+    try:
+        with db.connect() as conn:
+            reply = ops.add_step(conn, args.task_id, args.step, args.after, ops.CLI_USER)
+    except ops.Refused as error:
+        print(f"cfl: {error}", file=sys.stderr)
+        return 1
+    print(f"{args.task_id} runs: {' → '.join(reply['pipeline'])}")
+    return 0
 
 
 def rename(args: argparse.Namespace) -> int:
@@ -674,6 +698,20 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("step", nargs="?", choices=attach.SESSION_STEPS, help="whose session: the latest of either by default")
     p.add_argument("--explore", action="store_true", help="a read-only session of your own in the task's folder")
     p.set_defaults(func=run_attach)
+    p = sub.add_parser(
+        "redo",
+        help="run a step again with an optional note: plan or develop as a new round, review or checks on the "
+        "same code; the rest follows and the PR updates",
+    )
+    p.add_argument("task_id")
+    p.add_argument("step", choices=REDO_STEPS)
+    p.add_argument("--note", help="what to do differently (a cfl tell note)")
+    p.set_defaults(func=redo_step)
+    p = sub.add_parser("add-step", help="add a step to a task: after --after STEP, else where its kind has it")
+    p.add_argument("task_id")
+    p.add_argument("step")
+    p.add_argument("--after", metavar="STEP", help="the step it follows (classify: first)")
+    p.set_defaults(func=add_step)
     p = sub.add_parser("rename", help="give a task your own short name (classify then keeps it); names work as ids")
     p.add_argument("task_id")
     p.add_argument("name", help="1-5 lowercase words joined by hyphens, like split-rounding")
