@@ -168,6 +168,11 @@ def show_task(task_id: str) -> int:
         print(f"  reason: {task['reason']}")
     print(f"  project: {task.get('project') or '-'}   repos: {', '.join(task.get('repos') or []) or '-'}"
           f"   cost: ${info['cost_usd']:.2f}")
+    if task.get("position"):
+        at = task["position"].split()[-1]
+        steps = ["classify", *(s for s in task.get("pipeline") or () if s != "classify")]
+        line = " → ".join(f"[{s}]" if s == at else s for s in steps) + ("" if task.get("pipeline") else " → ?")
+        print(f"  step {task['position']}:  {line}")
     for run in info["steps"]:
         took = f"{run['duration_s']:.0f}s" if run.get("duration_s") is not None else ""
         error = f"  {run['error'][:80]}" if run.get("error") else ""
@@ -188,19 +193,21 @@ def status(args: argparse.Namespace) -> int:
     states = list(dict.fromkeys(s for group in args.state for s in group)) if args.state else None
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT id, state, coalesce(reason, ''), title, project, repos FROM tasks"
-            " WHERE %(states)s::text[] IS NULL OR state = ANY(%(states)s) ORDER BY created_at DESC LIMIT %(limit)s",
+            f"SELECT t.id, t.state, coalesce(t.reason, ''), t.title, t.project, t.repos, t.pipeline, {ops.AT_STEP}"
+            " FROM tasks t WHERE %(states)s::text[] IS NULL OR t.state = ANY(%(states)s)"
+            " ORDER BY t.created_at DESC LIMIT %(limit)s",
             {"states": states, "limit": ops.STATUS_LIMIT},
         ).fetchall()
         try:
             every = projects.all_projects()
         except config.Invalid:
             every = {}
-        for task_id, state, reason, title, project, repos in rows:
+        for task_id, state, reason, title, project, repos, pipeline, at_step in rows:
             if not project and repos and len(every) > 1:  # a task from before projects: its repo's project
                 project = getattr(projects.of_repo(repos[0], every), "id", None)
             where = f"[{project or '-'}] " if len(every) > 1 else ""
-            print(f"{task_id}  {state:<8} {where}{title[:60]}  {reason[:60]}")
+            at = ops.position(pipeline, at_step)
+            print(f"{task_id}  {state:<8} {at:<14} {where}{title[:60]}  {reason[:60]}")
         if not rows and states:
             print("no tasks that are " + ", ".join(states))
         print(restart.status_line(conn, _daemon_pid()))

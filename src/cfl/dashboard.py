@@ -409,6 +409,12 @@ def decision_icon(kind) -> str:
     return icon(DECISION_ICONS.get(kind, "❔"))
 
 
+def fmt_position(text) -> str:
+    """ops.position's `2/10 plan` as `step 2/10 · plan`; a step outside the pipeline as itself."""
+    count, _, step = str(text or "").partition(" ")
+    return f"step {count} · {step}" if step else count
+
+
 def pipeline_strip(task: dict, steps: list[dict]) -> str:
     latest = {s["step"]: s.get("state") for s in steps if s.get("step") != "linear"}
     names = dict.fromkeys([*(["classify"] if "classify" in latest else []), *(task.get("pipeline") or [])])
@@ -417,7 +423,8 @@ def pipeline_strip(task: dict, steps: list[dict]) -> str:
         f'<span class="step step-{esc(s)}">{esc(name)} <span aria-hidden="true">{STEP_MARKS.get(s, "")}</span></span>'
         for name, s in states.items()
     )
-    return f'<div class="steps">{pills}</div>'
+    at = f'<p class="muted">{esc(fmt_position(task.get("position")))}</p>' if task.get("position") else ""
+    return f'{at}<div class="steps">{pills}</div>'
 
 
 def section(sid: str, emoji: str, heading: str, inner: str, cls: str = "") -> str:
@@ -747,7 +754,10 @@ def running_now(running: dict) -> str:
         rows.append([
             "Linear sync" if s.get("step") == "linear" else "step",
             f"{task_link(s.get('task_id'))} {esc(s.get('title'))}",
-            f'{esc(s.get("step"))} · round {esc(s.get("round"))}<br><span class="muted">{esc(s.get("repo"))}</span>',
+            (
+                f'{esc(fmt_position(s.get("position")) or s.get("step"))} · round {esc(s.get("round"))}'
+                f'<br><span class="muted">{esc(s.get("repo"))}</span>'
+            ),
             esc(s.get("model")),
             esc(fmt_age(s.get("elapsed_seconds"))),
             f'<pre class="log">{esc(s.get("log_tail"))}</pre><a href="/task/{quoted}#live-log">full log →</a>',
@@ -781,6 +791,7 @@ def up_next(tasks: list[dict], factory_paused: bool, several: bool = False) -> s
             *cells(t, "title"),
             *([esc(t.get("project") or "?")] if several else []),
             state_badge(t.get("state"), task_label(t, factory_paused)),
+            esc(fmt_position(t.get("position")) or "-"),
             esc(", ".join(t.get("repos") or [])),
             esc(fmt_age(t.get("age_seconds"))),
             "<br>".join(pr_link(url) for url in t.get("pr_urls") or []),
@@ -788,7 +799,7 @@ def up_next(tasks: list[dict], factory_paused: bool, several: bool = False) -> s
         for t in queued
     ]
     empty = '<p class="empty">😴 Nothing is queued.</p>'
-    headers = "id|title|project|status|repos|age|PRs" if several else "id|title|status|repos|age|PRs"
+    headers = "id|title|project|status|step|repos|age|PRs" if several else "id|title|status|step|repos|age|PRs"
     return section("up-next", "⏭️", "Up next", table(headers, rows, empty))
 
 
@@ -846,7 +857,8 @@ def all_tasks(listing: dict) -> str:
             state_badge(t.get("state")),
             linear_link(t.get("linear_issue_id"), t.get("linear_issue_url")),
             esc(", ".join(t.get("repos") or [])),
-            esc(t.get("running_step") or t.get("reason")),
+            esc(fmt_position(t.get("position")) or "-")
+            + (f'<br><span class="muted">{esc(t["reason"])}</span>' if t.get("reason") else ""),
             esc(fmt_age(t.get("age_seconds"))),
             "<br>".join(pr_link(url) for url in t.get("pr_urls") or []),
         ]
@@ -857,7 +869,7 @@ def all_tasks(listing: dict) -> str:
     nav.append(f"page {esc(number)} of {esc(pages)}")
     if number < pages:
         nav.append(f'<a class="chip" href="{esc(list_url(state, number + 1, project))}">older →</a>')
-    headers = "id|title|project|state|linear|repos|current step|age|PRs" if several else "id|title|state|linear|repos|current step|age|PRs"
+    headers = "id|title|project|state|linear|repos|step|age|PRs" if several else "id|title|state|linear|repos|step|age|PRs"
     return (
         (f'<div class="chips">{"".join(by_project)}</div>' if by_project else "")
         + f'<div class="chips">{"".join(chips)}</div>'

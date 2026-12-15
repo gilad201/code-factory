@@ -976,3 +976,17 @@ def test_accepting_failed_checks_marks_them_and_sends_the_task_on(conn):
     store.set_state(conn, task_id, "failed", "x")
     with pytest.raises(ops.Refused, match="no failed checks to accept"):
         ops.accept_checks(conn, task_id, "again")
+
+
+@pytest.mark.parametrize(
+    ("pipeline", "step", "shown"),
+    [
+        (["plan", "develop", "review", "checks", "pr"], "develop", "3/6 develop"),
+        (["plan", "develop"], "classify", "1/3 classify"),
+        ([], "classify", "1/? classify"),
+        (["develop"], "recheck", "recheck"),
+        (["develop"], None, ""),
+    ],
+)
+def test_position_is_the_steps_place_among_classify_and_the_pipeline(pipeline, step, shown):
+    assert ops.position(pipeline, step) == shown
