@@ -112,7 +112,6 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
         timeout=3600,
         log=log,
         inbox=notes,
-        keep_session=True,
     )
     out = dict(answer.structured)
     if about["kind"] == "the code factory's change":
@@ -123,7 +122,6 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
     out["verdict"] = verdict(out["findings"])
     out |= {"reviewed_sha": head, "base": base, "instructions_from": sources}
     out["denied_commands"] = list(answer.denied)
-    out["session"] = {"id": answer.session_id, "cwd": str(repo_dir)} if answer.session_id else None
     return Result(out, answer.model, answer.cost_usd, answer.tokens_in, answer.tokens_out)
 
 

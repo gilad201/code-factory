@@ -99,6 +99,7 @@ def test_the_factorys_change_is_reviewed_read_only_against_the_brief(conn, repo)
 
     prompt, kw = seen[0]
     assert kw["model"] == "opus" and kw["permission_mode"] == "dontAsk"
+    assert not kw.get("keep_session"), "only plan, develop and explore keep their sessions"
     assert not any(t.startswith(("Edit", "Write")) for t in kw["allowed_tools"])
     assert "Bash(git diff *)" in kw["allowed_tools"]
     assert "the code factory's change" in prompt and '"brief"' in prompt and "git diff " in prompt
@@ -249,3 +250,4 @@ def test_the_review_runs_the_shared_pr_review_skill_headless(tmp_path):
     assert sources == ["code-factory:prompts/review.md", "code-factory:.claude/skills/pr-review/SKILL.md"]
     assert text.index("Skip Step 0") < text.index("## Step 1 — Load repo context")
     assert "Never merge" in text
+
