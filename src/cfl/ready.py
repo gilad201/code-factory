@@ -33,6 +33,9 @@ def run(ctx: Context, gh: pr.Gh = pr.gh, log=print) -> Result:
         raise RuntimeError(f"{url} is closed")
     if seen["state"] == "MERGED":
         return Result({"skipped": True, "marked_ready": False, "pr_url": url, "note": "already merged"})
+    if passed_over := pr.skipped_safety(ctx.conn, ctx.task_id):
+        note = f"the developer skipped {' and '.join(passed_over)}: the PR stays a draft for a person to check"
+        return Result({"skipped": False, "marked_ready": False, "pr_url": url, "note": note, "skipped_steps": passed_over})
     if edits:
         note = "operator edits pending: the PR stays a draft until the operator applies them and marks it ready"
         return Result({"skipped": False, "marked_ready": False, "pr_url": url, "operator_edits": edits, "note": note})

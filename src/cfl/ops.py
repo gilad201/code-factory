@@ -12,7 +12,7 @@ from pathlib import Path
 import psycopg
 from psycopg.rows import dict_row
 
-from cfl import config, db, pipelines, projects, store, workspace
+from cfl import agents, config, db, pipelines, projects, steer, store, workspace
 from cfl.pipeline import DEFAULT_PIPELINES
 from cfl.runner import Runner, inputs_log_dir, side_log
 
@@ -118,6 +118,9 @@ def add_tasks(conn: psycopg.Connection, items: list[dict]) -> dict:
         if unknown := (set(skip) | set(only)) - (names := pipelines.step_names()):
             raise Refused(f"unknown step(s) {sorted(unknown)}; steps are {sorted(names)}")
         repos = list(item.get("repos") or repos)
+        stop_after = list(item.get("stop_after") or ())
+        for step in stop_after:
+            known_step(step)
         project = item.get("project")
         if project is not None:
             try:
@@ -130,6 +133,7 @@ def add_tasks(conn: psycopg.Connection, items: list[dict]) -> dict:
             "kind": kind,
             "repos": repos,
             "skip": list(skip),
+            "stop_after": stop_after,
             "linear": bool(item.get("linear", True)),
             "pipeline": list(pipelines.for_kind(kind, skip, only)) if kind else [],
         }
@@ -257,6 +261,7 @@ def task(conn: psycopg.Connection, task_id: str, log_lines: int = 20, step_log_l
         "units": [_jsonable(u) for u in units],
         "steps": [_jsonable(r) for r in runs],
         "decisions": [_jsonable(d) for d in decisions],
+        "notes": steer.notes(conn, task_id),
         "cost_usd": round(
             sum(r["cost_usd"] or 0 for r in runs) + sum(d["explain_cost_usd"] or 0 for d in decisions), 4
         ),
@@ -519,6 +524,10 @@ def answer(conn: psycopg.Connection, decision_id: int, text: str, who: str = CLI
         text = claude_edits_answer(text)
     if kind == "take_issue":
         text = take_issue_answer(text)
+    if kind == "checkpoint":
+        if conn.execute("SELECT answer FROM decisions WHERE id = %s", (decision_id,)).fetchone()[0] is not None:
+            raise Refused(f"decision {decision_id} is already answered")
+        text = checkpoint_answer(conn, decision_id, text, who)
     row = conn.execute(
         "UPDATE decisions SET answer = %s, answered_by = %s, answered_at = now()"
         " WHERE id = %s AND answer IS NULL RETURNING task_id, kind",
@@ -999,6 +1008,129 @@ def task_id(conn: psycopg.Connection, ref: str) -> str:
     if found is None:
         raise Refused(f"no task {ref}: give its id (t-...) or its name (cfl status lists both)")
     return found[0]
+
+
+# Steering a task (steer.py): notes, skipping steps, and holding it after steps. --------------------------
+
+NOTE_STEPS = ("plan", "develop", "review")  # the steps that read notes
+NO_TELL = ("done", "stopped", "closed")
+
+
+def tell(conn: psycopg.Connection, ref: str, text: str, who: str = CLI_USER) -> dict:
+    """Give a task the developer's note: the running plan, develop or review run gets it live (a Claude one, at
+    its next tool call), else the next one reads it. It never lifts FACTORY.md's rules."""
+    tid = task_id(conn, ref)
+    text = str(text or "").strip()
+    if not text:
+        raise Refused("a note can't be empty")
+    _require(conn, tid, tuple(s for s in TASK_STATES if s not in NO_TELL), "tell")
+    note_id = conn.execute(
+        "INSERT INTO notes (task_id, text, by_who) VALUES (%s, %s, %s) RETURNING id", (tid, text, who)
+    ).fetchone()[0]
+    db.event(conn, "note_added", task_id=tid, note=note_id, by=who)
+    running = conn.execute(
+        "SELECT step, model FROM steps WHERE task_id = %s AND state = 'running' AND step = ANY(%s) LIMIT 1",
+        (tid, list(NOTE_STEPS)),
+    ).fetchone()
+    if running and agents.backend_of(running[1] or "") == "claude":
+        delivery = f"the running {running[0]} gets it now, at its next tool call"
+    else:
+        delivery = "the next plan, develop or review run reads it"
+    return {"task_id": tid, "note": note_id, "delivery": delivery}
+
+
+def skip(conn: psycopg.Connection, ref: str, steps: list[str], who: str = CLI_USER) -> dict:
+    """Take steps out of a task's pipeline, even while another of its steps runs. Skipping review or checks
+    keeps its PR a draft that says so."""
+    tid = task_id(conn, ref)
+    _require(conn, tid, (*ACTIVE, "paused", "failed"), "change")
+    pipeline, skipped = _route(conn, tid)
+    for step in steps:
+        known_step(step)
+        if conn.execute(
+            "SELECT 1 FROM steps WHERE task_id = %s AND step = %s AND state = 'running'", (tid, step)
+        ).fetchone():
+            raise Refused(f"{step} is running: skip it once it ends, or stop it")
+    pipeline = [s for s in pipeline if s not in steps]
+    skipped = list(dict.fromkeys([*skipped, *steps]))
+    return _set_route(conn, tid, pipeline, skipped, who, "skipped", steps)
+
+
+def unskip(conn: psycopg.Connection, ref: str, steps: list[str], who: str = CLI_USER) -> dict:
+    """Put skipped steps back, each where its kind's pipeline has it."""
+    tid = task_id(conn, ref)
+    _require(conn, tid, (*ACTIVE, "paused", "failed"), "change")
+    pipeline, skipped = _route(conn, tid)
+    kind = conn.execute("SELECT kind FROM tasks WHERE id = %s", (tid,)).fetchone()[0]
+    order = list(pipelines.for_kind(kind)) if kind else []
+    for step in steps:
+        known_step(step)
+        if kind and step not in order:
+            raise Refused(f"{step} isn't in a {kind} task's pipeline")
+        if pipeline and step not in pipeline:
+            later = order[order.index(step) + 1 :]
+            at = next((i for i, s in enumerate(pipeline) if s in later), len(pipeline))
+            pipeline.insert(at, step)
+    skipped = [s for s in skipped if s not in steps]
+    return _set_route(conn, tid, pipeline, skipped, who, "unskipped", steps)
+
+
+def hold(conn: psycopg.Connection, ref: str, steps: list[str], who: str = CLI_USER) -> dict:
+    """Stop the task after each run of these steps with a checkpoint decision (continue, skip <step>, or a note)."""
+    tid = task_id(conn, ref)
+    _require(conn, tid, (*ACTIVE, "paused", "failed"), "hold")
+    if not steps:
+        raise Refused("name the steps to stop after, e.g. plan develop (cfl pause stops it now)")
+    for step in steps:
+        known_step(step)
+    held = conn.execute("SELECT stop_after FROM tasks WHERE id = %s", (tid,)).fetchone()[0]
+    held = list(dict.fromkeys([*held, *steps]))
+    conn.execute("UPDATE tasks SET stop_after = %s, updated_at = now() WHERE id = %s", (held, tid))
+    db.event(conn, "task_held", task_id=tid, after=held, by=who)
+    return {"task_id": tid, "stop_after": held}
+
+
+def unhold(conn: psycopg.Connection, ref: str, steps: list[str] | None = None, who: str = CLI_USER) -> dict:
+    """Stop holding the task after these steps, or after any."""
+    tid = task_id(conn, ref)
+    held = conn.execute("SELECT stop_after FROM tasks WHERE id = %s", (tid,)).fetchone()[0]
+    held = [s for s in held if steps and s not in steps]
+    conn.execute("UPDATE tasks SET stop_after = %s, updated_at = now() WHERE id = %s", (held, tid))
+    db.event(conn, "task_unheld", task_id=tid, after=held, by=who)
+    return {"task_id": tid, "stop_after": held}
+
+
+def checkpoint_answer(conn: psycopg.Connection, decision_id: int, text: str, who: str) -> str:
+    """A checkpoint's answer, applied: `continue`, `skip <step> ...`, or anything else as a note for the next steps."""
+    task = conn.execute("SELECT task_id FROM decisions WHERE id = %s", (decision_id,)).fetchone()[0]
+    words = text.split()
+    if text.lower() in ("continue", "go", "go on", "ok", "yes", "y"):
+        return "continue"
+    if words[0].lower() == "skip" and len(words) > 1:
+        skip(conn, task, [w.strip(",") for w in words[1:]], who)
+        return text
+    tell(conn, task, text, who)
+    return f"continue, with a note: {text}"
+
+
+def known_step(step: str) -> None:
+    if step == "classify":
+        raise Refused("classify always runs")
+    if step not in (names := pipelines.step_names()):
+        raise Refused(f"unknown step {step!r}; steps are {sorted(names)}")
+
+
+def _route(conn: psycopg.Connection, tid: str) -> tuple[list[str], list[str]]:
+    pipeline, skipped = conn.execute("SELECT pipeline, skip FROM tasks WHERE id = %s", (tid,)).fetchone()
+    return list(pipeline), list(skipped)
+
+
+def _set_route(conn, tid: str, pipeline: list[str], skipped: list[str], who: str, verb: str, steps) -> dict:
+    conn.execute(
+        "UPDATE tasks SET pipeline = %s, skip = %s, updated_at = now() WHERE id = %s", (pipeline, skipped, tid)
+    )
+    db.event(conn, f"steps_{verb}", task_id=tid, steps=list(steps), pipeline=pipeline, by=who)
+    return {"task_id": tid, "pipeline": pipeline, "skip": skipped}
 
 
 def rename(conn: psycopg.Connection, ref: str, name: str) -> dict:

@@ -41,7 +41,7 @@ LIVE_LOG_LINES = 5
 CLAIM_RUN = "/claim/run"
 TASK_ID = re.compile(r"[\w-]{1,64}")
 DECISION_ID = re.compile(r"\d{1,18}")
-TASK_ACTIONS = ("retry", "pause", "resume", "stop")
+TASK_ACTIONS = ("retry", "pause", "resume", "stop", "tell")
 MAX_FORM_BYTES = 65536
 STEP_LOG_LINES = 20
 QUESTION_CHARS = 200
@@ -190,6 +190,7 @@ DECISION_KINDS = {
     "post_review": ("Confirm the review to post", "📣"),
     "claude_edits": ("Apply the .claude/ edits?", "🛠️"),
     "take_issue": ("Take the Linear issue or leave it", "🙋"),
+    "checkpoint": ("Stopped where you asked: go on, skip or tell", "🚦"),
 }
 DECISION_LABELS = {kind: label for kind, (label, _) in DECISION_KINDS.items()}
 DECISION_ICONS = {kind: emoji for kind, (_, emoji) in DECISION_KINDS.items()}
@@ -917,6 +918,7 @@ def render_task(
         *([("Project", esc(task["project"]))] if task.get("project") else []),
         ("Repos", esc(", ".join(task.get("repos") or []))),
         ("Pipeline", esc(" → ".join(task.get("pipeline") or []))),
+        *([("Stops after", esc(", ".join(task["stop_after"])))] if task.get("stop_after") else []),
         ("Cost (notional)", f"${esc(detail.get('cost_usd'))}"),
     ]
     quoted = esc(quote(str(task.get("id")), safe=""))
@@ -936,6 +938,21 @@ def render_task(
         toggle = f'<form method="post" action="/task/{quoted}/{verb}">{token}{button}</form>'
         stop = f'<a class="btn btn-danger" href="/task/{quoted}/stop">🛑 Stop…</a>'
         parts.append(f'<div class="actions">{toggle}{stop}</div>')
+    notes = detail.get("notes") or []
+    if notes or (csrf and state not in ("done", "stopped", "closed")):
+        items = "".join(
+            f"<li>{esc(n.get('text'))} <span class=\"muted\">{'live to' if n.get('live') else 'read by'} "
+            f"{'step ' + esc(n.get('step_id')) if n.get('step_id') else 'no step yet'}</span></li>"
+            for n in notes
+        )
+        form = ""
+        if csrf and state not in ("done", "stopped", "closed"):
+            form = (
+                f'<form method="post" action="/task/{quoted}/tell"><input type="hidden" name="csrf" value="{esc(csrf)}">'
+                '<textarea name="answer" rows="2" placeholder="Tell it something: a running plan, develop or review '
+                'gets it at its next tool call"></textarea><button type="submit" class="btn btn-primary">💬 Tell</button></form>'
+            )
+        parts.append(section("notes", "💬", "Your notes", (f"<ul>{items}</ul>" if items else "") + form))
     open_decisions = [d for d in detail["decisions"] if d.get("answer") is None]
     if open_decisions:
         items = "".join(
@@ -1644,6 +1661,9 @@ def make_handler(dsn: str | None, csrf: str, clock: TickClock | None = None, fee
                     try:
                         if action is not None:
                             task_id, verb = action  # verb is one of TASK_ACTIONS, each an ops function
+                            if verb == "tell":  # the form's text is the developer's note
+                                ops.tell(conn, task_id, answer, ops.DASHBOARD_USER)
+                                return self.redirect(f"/task/{quote(task_id, safe='')}#notes")
                             who = {"who": ops.DASHBOARD_USER} if verb == "retry" else {}
                             getattr(ops, verb)(conn, task_id, **who)
                             return self.redirect(f"/task/{quote(task_id, safe='')}")

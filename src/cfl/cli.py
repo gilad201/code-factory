@@ -143,6 +143,14 @@ def add(args: argparse.Namespace) -> int:
             except config.Invalid as error:
                 print(f"cfl: {error}", file=sys.stderr)
                 return 1
+        if args.stop_after:
+            fields["stop_after"] = [s.strip() for s in args.stop_after.split(",") if s.strip()]
+            try:
+                for step in fields["stop_after"]:
+                    ops.known_step(step)
+            except ops.Refused as error:
+                print(f"cfl: {error}", file=sys.stderr)
+                return 1
         task_id = store.add_task(conn, args.title, **fields)
         name = conn.execute("SELECT name FROM tasks WHERE id = %s", (task_id,)).fetchone()[0]
     print(f"{task_id}  {name}" if name else task_id)
@@ -238,6 +246,24 @@ def accept(args: argparse.Namespace) -> int:
     for run in reply["accepted_checks"]:
         print(f"accepted checks run {run['step_id']}: {'; '.join(run['failures'])}")
     print(f"{args.task_id} ready: {reply['note']}")
+    return 0
+
+
+def steer_op(args: argparse.Namespace) -> int:
+    """`cfl tell | skip | unskip | hold | unhold TASK ...`: the ops function in args.op."""
+    try:
+        with db.connect() as conn:
+            reply = args.op(conn, args.task_id, args.what, ops.CLI_USER)
+    except ops.Refused as error:
+        print(f"cfl: {error}", file=sys.stderr)
+        return 1
+    if "delivery" in reply:
+        print(f"note {reply['note']} for {args.task_id}: {reply['delivery']}")
+    elif "stop_after" in reply:
+        held = ", ".join(reply["stop_after"])
+        print(f"{args.task_id} stops after: {held}" if held else f"{args.task_id} stops after no step")
+    else:
+        print(f"{args.task_id} runs: {' → '.join(reply['pipeline']) or '(classify picks the steps)'}")
     return 0
 
 
@@ -503,6 +529,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("title")
     p.add_argument("--pipeline", help="comma-separated steps after classify; classify sets it otherwise")
     p.add_argument("--project", help="the project it is for (an id from cfl doctor); classify picks one otherwise")
+    p.add_argument("--stop-after", help="comma-separated steps to stop after for a checkpoint (as cfl hold)")
     p.set_defaults(func=add)
     p = sub.add_parser("status", help="the latest 20 tasks (--state to see only some states), or one task with its ID")
     p.add_argument("task_id", nargs="?", help="one task (its id or name): its steps, PRs and what it waits for")
@@ -530,6 +557,24 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("task_id")
     p.add_argument("--reason", required=True, help="why the failures are fine, e.g. the lockfile is part of the upgrade")
     p.set_defaults(func=accept)
+    p = sub.add_parser(
+        "tell",
+        help="give a task your note: a running plan, develop or review gets it at its next tool call, else the "
+        "next one reads it (inside FACTORY.md's rules)",
+    )
+    p.add_argument("task_id")
+    p.add_argument("what", metavar="TEXT", help="what to do, change or keep in mind")
+    p.set_defaults(func=steer_op, op=ops.tell)
+    for name, op, text in (
+        ("skip", ops.skip, "take steps out of a task's pipeline (skipping review or checks keeps its PR a draft)"),
+        ("unskip", ops.unskip, "put skipped steps back where the task's kind has them"),
+        ("hold", ops.hold, "stop the task after each run of these steps, to check it, then continue, skip or tell"),
+        ("unhold", ops.unhold, "stop holding the task after these steps (none named: after any)"),
+    ):
+        p = sub.add_parser(name, help=text)
+        p.add_argument("task_id")
+        p.add_argument("what", metavar="STEP", nargs="*" if name == "unhold" else "+")
+        p.set_defaults(func=steer_op, op=op)
     p = sub.add_parser("rename", help="give a task your own short name (classify then keeps it); names work as ids")
     p.add_argument("task_id")
     p.add_argument("name", help="1-5 lowercase words joined by hyphens, like split-rounding")

@@ -731,3 +731,11 @@ def test_accepted_failed_checks_go_on_to_pr_and_never_recheck():
     assert next_step(Snapshot(task, (A,), (*runs[:-1], accepted), settings=one)) == [Start("pr", 1)]
     with_pr = (*runs[:-1], accepted, done("pr", 1, output={"url": "u", "base_sha": "b"}))
     assert recheck(Snapshot(task, (A,), with_pr, settings=one), 1, "newer") is None, "an accepted run is not rechecked"
+
+
+def test_a_held_step_asks_a_checkpoint_before_its_gate_and_any_answer_goes_on():
+    plan = done("plan")
+    held = Snapshot(Task("t-1", "running", ("plan", "develop"), stop_after=("plan",)), (A,), (done("classify"), plan))
+    assert next_step(held) == [Decide("checkpoint", plan.id, None)]
+    answered = Snapshot(held.task, held.units, held.runs, (Decision(1, "checkpoint", plan.id, answer="continue"),))
+    assert next_step(answered) == [Decide("plan_approval", plan.id, None)], "then the plan's own gate"

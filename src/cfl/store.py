@@ -24,6 +24,10 @@ QUESTIONS = {
     "post_review": ("Post this review?", ["post", "drop", "edit: <the review to post instead>"]),
     "claude_edits": ("Apply develop's .claude/ edits?", ["apply", "ignore"]),
     "take_issue": ("Take this Linear issue? It may already be someone else's work.", ["take", "leave"]),
+    "checkpoint": (
+        "Stopped after this step, as you asked (cfl hold). Go on?",
+        ["continue", "skip <step>", "<an instruction for the next steps>"],
+    ),
 }
 
 
@@ -283,7 +287,7 @@ def set_linear_issue(
 
 def snapshot(conn: psycopg.Connection, task_id: str) -> Snapshot:
     cur = conn.cursor(row_factory=dict_row)
-    t = cur.execute("SELECT id, state, pipeline, linear FROM tasks WHERE id = %s", (task_id,)).fetchone()
+    t = cur.execute("SELECT id, state, pipeline, linear, stop_after FROM tasks WHERE id = %s", (task_id,)).fetchone()
     units = cur.execute("SELECT id, repo, depends_on, state FROM units WHERE task_id = %s ORDER BY id", (task_id,))
     units = tuple(
         Unit(u["id"], u["repo"], tuple(u["depends_on"]), merged=u["state"] == "merged", closed=u["state"] == "closed")
@@ -316,7 +320,9 @@ def snapshot(conn: psycopg.Connection, task_id: str) -> Snapshot:
         "SELECT coalesce(max((data->>'after_step')::bigint), 0) FROM events WHERE task_id = %s AND kind = 'task_retried'",
         (task_id,),
     ).fetchone()[0]
-    task = Task(t["id"], t["state"], tuple(t["pipeline"]), bool(t["linear"]), retried_after=fence)
+    task = Task(
+        t["id"], t["state"], tuple(t["pipeline"]), bool(t["linear"]), retried_after=fence, stop_after=tuple(t["stop_after"])
+    )
     return Snapshot(task, units, runs, decisions, settings(conn, task_id))
 
 

@@ -17,7 +17,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from cfl import agents, config, develop, factory_md, instructions, workspace
+from cfl import agents, config, develop, factory_md, instructions, steer, workspace
 from cfl.step_types import Context, Result
 
 SEVERITIES = ("blocking", "should-fix", "nit")
@@ -96,8 +96,9 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
     spec = _spec(repo_dir)
     text, sources = instructions.resolve("review", {_repo(ctx): repo_dir})
     previous = _previous(ctx)
+    prompt, wired, notes = steer.wire(ctx, _prompt(about, base, head, spec, previous), SCHEMA)
     answer = ask(
-        _prompt(about, base, head, spec, previous),
+        prompt,
         model=config.model_for(ctx.conn, ctx.task_id, "review"),
         minimal=False,
         cwd=repo_dir,
@@ -106,10 +107,12 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
         permission_mode="dontAsk",
         effort=str(config.for_task("effort.review", ctx.conn, ctx.task_id)),
         append_system=text,
-        schema=SCHEMA,
+        schema=wired,
         max_budget_usd=config.for_task("limits.run_cost_usd.review", ctx.conn, ctx.task_id),
         timeout=3600,
         log=log,
+        inbox=notes,
+        keep_session=True,
     )
     out = dict(answer.structured)
     if about["kind"] == "the code factory's change":
@@ -120,6 +123,7 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
     out["verdict"] = verdict(out["findings"])
     out |= {"reviewed_sha": head, "base": base, "instructions_from": sources}
     out["denied_commands"] = list(answer.denied)
+    out["session"] = {"id": answer.session_id, "cwd": str(repo_dir)} if answer.session_id else None
     return Result(out, answer.model, answer.cost_usd, answer.tokens_in, answer.tokens_out)
 
 

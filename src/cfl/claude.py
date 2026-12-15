@@ -41,6 +41,7 @@ class Answer:
     tokens_in: int
     tokens_out: int
     denied: tuple[str, ...] = ()  # commands the run asked for and its permissions refused
+    session_id: str | None = None  # with keep_session: `claude --resume` it, from the same folder
 
 
 Popen = Callable[..., subprocess.Popen]
@@ -69,6 +70,8 @@ def ask(
     timeout: int = 300,
     popen: Popen = subprocess.Popen,
     log: Callable[[str], None] | None = None,
+    inbox: Callable[[], list[str]] | None = None,
+    keep_session: bool = False,
 ) -> Answer:
     argv = [
         os.environ.get("CFL_CLAUDE", "claude"),
@@ -78,8 +81,9 @@ def ask(
         "--output-format",
         "stream-json",
         "--verbose",
-        "--no-session-persistence",
     ]
+    if not keep_session:  # a kept one (plan, develop, review) is what `cfl attach` resumes
+        argv.append("--no-session-persistence")
     if connector_tools:
         # no --strict-mcp-config and no --tools: either one hides the claude.ai connectors. The connector
         # tools are deferred, so ToolSearch must be allowed to load them; dontAsk refuses everything else.
@@ -106,7 +110,10 @@ def ask(
         argv += ["--system-prompt", system]
     if schema:
         argv += ["--json-schema", json.dumps(schema)]
-    argv.append(prompt)
+    if inbox is None:
+        argv.append(prompt)
+    else:  # the prompt is the first message on stdin, and the developer's notes follow it while the run lasts
+        argv += ["--input-format", "stream-json"]
     reply = None
 
     def on_event(event: dict) -> None:
@@ -117,7 +124,9 @@ def ask(
             for text in event_lines(event, cwd):
                 log(text)
 
-    code, stderr, last_raw, timed_out = stream(argv, cwd=cwd, timeout=timeout, popen=popen, on_event=on_event)
+    code, stderr, last_raw, timed_out = stream(
+        argv, cwd=cwd, timeout=timeout, popen=popen, on_event=on_event, **({"first": prompt, "inbox": inbox} if inbox else {})
+    )
     if timed_out:
         raise ClaudeFailed(f"claude -p took over {timeout}s")
     if reply is None:
@@ -145,6 +154,7 @@ def ask(
             )
             for d in reply.get("permission_denials") or []
         ),
+        session_id=reply.get("session_id") if keep_session else None,
     )
 
 
@@ -160,12 +170,50 @@ def stream(
     timeout: int,
     popen: Popen,
     on_event: Callable[[dict], None],
+    first: str | None = None,
+    inbox: Callable[[], list[str]] | None = None,
+    poll: float = 3.0,
 ) -> tuple[int, str, str, bool]:
     """Run an agent CLI that prints one JSON event per line, calling `on_event` for each, under a deadline.
-    Returns (exit code, stderr, the last line that wasn't a JSON object, timed out). Shared by every backend."""
+    Returns (exit code, stderr, the last line that wasn't a JSON object, timed out). Shared by every backend.
+
+    With `first`, the CLI reads its messages from stdin (stream-json): `first`, then whatever `inbox` returns
+    each `poll` seconds until the run's result, when stdin closes and the CLI ends."""
     last_raw, stopped = "", threading.Event()
+    talk = threading.Lock()  # stdin's writes and its closing
     with tempfile.TemporaryFile() as errors:
-        child = popen(argv, cwd=cwd, stdout=subprocess.PIPE, stderr=errors, text=True, errors="replace", env=child_env())
+        extra = {"stdin": subprocess.PIPE} if first is not None else {}
+        child = popen(
+            argv, cwd=cwd, stdout=subprocess.PIPE, stderr=errors, text=True, errors="replace", env=child_env(), **extra
+        )
+
+        def say(text: str) -> None:
+            with talk:
+                if child.stdin.closed:
+                    return
+                message = {"type": "user", "message": {"role": "user", "content": text}}
+                child.stdin.write(json.dumps(message) + "\n")
+                child.stdin.flush()
+
+        def hang_up() -> None:
+            with talk:
+                if not child.stdin.closed:
+                    child.stdin.close()
+
+        def listen() -> None:
+            while not stopped.wait(poll):
+                try:
+                    for text in inbox():
+                        say(text)
+                except (OSError, ValueError):  # stdin closed under us: the run is over
+                    return
+                except Exception:  # noqa: BLE001, S112 - a note that can't be fetched now waits for the next step
+                    continue
+
+        if first is not None:
+            say(first)
+            if inbox is not None:
+                threading.Thread(target=listen, daemon=True).start()
 
         def read() -> None:
             nonlocal last_raw
@@ -183,6 +231,8 @@ def stream(
                     last_raw = line
                     continue
                 on_event(event)
+                if first is not None and event.get("type") == "result":
+                    hang_up()  # the run answered: no more messages, so the CLI ends
 
         # The pipe stays open as long as anything the child started holds it, so the end of the output is
         # not the end of the wait: the reader is a thread, and the deadline is joined against it.

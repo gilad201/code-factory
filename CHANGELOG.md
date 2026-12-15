@@ -8,6 +8,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Steering a task while it runs: `cfl tell ID TEXT` sends your note, which a running Claude plan, develop
+  or review gets at its next tool call (the next run reads it otherwise), and each step says what it did
+  about it. `cfl skip` / `cfl unskip` change the steps, even mid-run; skipping review or checks keeps the
+  PR a draft that says so. `cfl hold ID STEP...` (or `cfl add --stop-after`) stops after those steps with
+  a `checkpoint` decision: continue, skip steps, or a note. The same in the MCP (`tell`, `skip`,
+  `unskip`, `hold`, `unhold`). Plan, develop and review now keep their Claude sessions, for `cfl attach`.
+
 - Every task has a short name, like `split-rounding`: made from its text when it is added, then by
   classify. `cfl rename ID NAME` (and the MCP's `rename`) gives it your own, which classify keeps. Every
   command and MCP tool that takes a task takes its name too, and status, the dashboard and notifications
