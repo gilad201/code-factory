@@ -23,6 +23,9 @@ All notable changes to this project are documented here. The format follows
   can attach to it (`cfl attach ID explore`) or add notes. Plan builds on it. `cfl ask ID QUESTION` asks
   the task's latest saved session (a read-only copy, which looks at the code again rather than answering
   from memory) without stopping it; what it costs counts in the task's cost. Also in the MCP (`ask`).
+- The dashboard steers too: a task's page has redo (with a note), ask (with past questions and answers) and
+  add-step forms, shows what explore found, and a checkpoint shows what its step did with your notes. The
+  `use-code-factory` skill knows the steering tools and when the developer's words call for each.
 - `cfl attach ID [plan|develop]`: continue a step's Claude session yourself, as a fork (plan read-only), or
   `--explore` with a read-only session of your own. The task waits meanwhile; on exit your develop changes
   go to review and checks as a develop round by you, and what you decided becomes notes you approve.

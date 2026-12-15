@@ -30,7 +30,8 @@ from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 import psycopg
 
-from cfl import config, db, linear, ops, paths, restart, steer
+from cfl import attach, config, db, linear, ops, paths, restart, steer
+from cfl.pipeline import REDO_STEPS
 
 KEEPALIVE_SECONDS = 15
 RETRY_MS = 3000
@@ -41,7 +42,8 @@ LIVE_LOG_LINES = 5
 CLAIM_RUN = "/claim/run"
 TASK_ID = re.compile(r"[\w-]{1,64}")
 DECISION_ID = re.compile(r"\d{1,18}")
-TASK_ACTIONS = ("retry", "pause", "resume", "stop", "tell")
+ADDABLE = ("explore", "plan", "develop", "review", "checks", "pr", "ready", "learn")  # the add-step form's
+TASK_ACTIONS = ("retry", "pause", "resume", "stop", "tell", "redo", "ask", "add-step")
 MAX_FORM_BYTES = 65536
 STEP_LOG_LINES = 20
 QUESTION_CHARS = 200
@@ -954,6 +956,17 @@ def render_task(
                 'gets it at its next tool call"></textarea><button type="submit" class="btn btn-primary">💬 Tell</button></form>'
             )
         parts.append(section("notes", "💬", "Your notes", (f"<ul>{items}</ul>" if items else "") + form))
+    if found := explore_found(detail):
+        parts.append(section("explore", "🔭", "What explore found", f'<pre class="md">{esc(found)}</pre>'))
+    if csrf and state not in ("done", "stopped", "closed"):
+        parts.append(section("steer", "🎛️", "Steer it", steer_forms(quoted, task, detail["steps"], csrf)))
+    if asks := detail.get("asks") or []:
+        items = "".join(
+            f"<li><strong>{esc(a.get('question'))}</strong> <span class=\"muted\">{esc(a.get('step') or 'the code')},"
+            f" ${esc(a.get('cost_usd'))}</span>{details('answer', a.get('answer') or '', open=i == 0)}</li>"
+            for i, a in enumerate(asks)
+        )
+        parts.append(section("asks", "❓", "Your questions", f"<ul>{items}</ul>"))
     open_decisions = [d for d in detail["decisions"] if d.get("answer") is None]
     if open_decisions:
         items = "".join(
@@ -1318,7 +1331,25 @@ def produced(d: dict) -> str:
         return produced_claude_edits(output)
     if kind == "question" and output.get("summary"):
         return f"<p>{esc(output['summary'])}</p>"
+    if kind == "checkpoint":
+        return produced_checkpoint(output)
     return ""
+
+
+def produced_checkpoint(output: dict) -> str:
+    """What the step the task stopped after did: explore's findings, a plan, or a summary; and the notes."""
+    if isinstance(output.get("markdown"), str):
+        out = f'<pre class="md">{esc(output["markdown"])}</pre>'
+    else:
+        out = f"<p>{esc(output['summary'])}</p>" if output.get("summary") else ""
+    notes = [n for n in output.get("developer_notes") or [] if isinstance(n, dict)]
+    if notes:
+        lines = "".join(
+            f"<li>note {esc(n.get('note'))}: {'followed' if n.get('followed') else 'not followed'}: {esc(n.get('how'))}</li>"
+            for n in notes
+        )
+        out += f"<p>What it did with your notes:</p><ul>{lines}</ul>"
+    return out
 
 
 def produced_plan(output: dict) -> str:
@@ -1455,6 +1486,46 @@ def age_since(iso, now: datetime) -> int | None:
         return int((now - datetime.fromisoformat(iso)).total_seconds())
     except TypeError, ValueError:
         return None
+
+
+def explore_found(detail: dict) -> str:
+    """The latest finished explore's findings (markdown), '' when the task didn't explore."""
+    found = detail.get("explore_found")
+    return found if isinstance(found, str) else ""
+
+
+def steer_forms(quoted: str, task: dict, steps: list[dict], csrf: str) -> str:
+    """Redo a step with a note, ask the task a question, add a step: the dashboard's cfl redo, ask, add-step."""
+    token = f'<input type="hidden" name="csrf" value="{esc(csrf)}">'
+    pipeline = list(task.get("pipeline") or [])
+    ran = {s.get("step") for s in steps}
+    redoable = [s for s in REDO_STEPS if s in pipeline and s in ran]
+    out = []
+    if redoable:
+        options = "".join(f'<option value="{esc(s)}">{esc(s)}</option>' for s in redoable)
+        out.append(
+            f'<form method="post" action="/task/{quoted}/redo">{token}<label>🔁 Redo <select name="step">{options}'
+            '</select></label><textarea name="answer" rows="2" placeholder="What to do differently (optional): explore,'
+            ' plan and develop run as a new round, review and checks on the same code"></textarea>'
+            '<button type="submit" class="btn btn-option">Redo</button></form>'
+        )
+    out.append(
+        f'<form method="post" action="/task/{quoted}/ask">{token}<textarea name="answer" rows="2" placeholder="Ask'
+        ' it a question: its latest saved session answers, as a read-only copy; the task goes on"></textarea>'
+        '<button type="submit" class="btn btn-option">❓ Ask (takes a minute)</button></form>'
+    )
+    missing = [s for s in ADDABLE if s not in pipeline]
+    if missing:
+        options = "".join(f'<option value="{esc(s)}">{esc(s)}</option>' for s in missing)
+        after = '<option value="">where its kind has it</option>' + "".join(
+            f'<option value="{esc(s)}">after {esc(s)}</option>' for s in ("classify", *pipeline)
+        )
+        out.append(
+            f'<form method="post" action="/task/{quoted}/add-step">{token}<label>➕ Add <select name="step">{options}'
+            f'</select></label> <select name="after">{after}</select>'
+            ' <button type="submit" class="btn btn-option">Add step</button></form>'
+        )
+    return "".join(out)
 
 
 def task_action(path: str) -> tuple[str, str] | None:
@@ -1665,6 +1736,22 @@ def make_handler(dsn: str | None, csrf: str, clock: TickClock | None = None, fee
                             if verb == "tell":  # the form's text is the developer's note
                                 ops.tell(conn, task_id, answer, ops.DASHBOARD_USER)
                                 return self.redirect(f"/task/{quote(task_id, safe='')}#notes")
+                            step = (fields.get("step") or [""])[0]
+                            if verb == "redo":
+                                ops.redo(conn, task_id, step, answer.strip() or None, ops.DASHBOARD_USER)
+                                return self.redirect(f"/task/{quote(task_id, safe='')}")
+                            if verb == "add-step":
+                                after = (fields.get("after") or [""])[0] or None
+                                ops.add_step(conn, task_id, step, after, ops.DASHBOARD_USER)
+                                return self.redirect(f"/task/{quote(task_id, safe='')}")
+                            if verb == "ask":  # a short Claude run: this request waits for it (threaded server)
+                                try:
+                                    attach.ask_task(conn, task_id, answer)
+                                except ops.Refused:
+                                    raise
+                                except Exception as error:  # noqa: BLE001 - shown on the page, like a refusal
+                                    raise ops.Refused(f"the question couldn't be asked: {error}") from None
+                                return self.redirect(f"/task/{quote(task_id, safe='')}#asks")
                             who = {"who": ops.DASHBOARD_USER} if verb == "retry" else {}
                             getattr(ops, verb)(conn, task_id, **who)
                             return self.redirect(f"/task/{quote(task_id, safe='')}")

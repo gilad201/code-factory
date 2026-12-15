@@ -277,8 +277,26 @@ def task(conn: psycopg.Connection, task_id: str, log_lines: int = 20, step_log_l
             sum(r["cost_usd"] or 0 for r in runs) + sum(d["explain_cost_usd"] or 0 for d in decisions) + asked, 4
         ),
         "asked_cost_usd": round(asked, 4),
+        "explore_found": _explore_found(conn, task_id),
+        "asks": [
+            {"at": _jsonable({"at": at})["at"], **{k: data.get(k) for k in ("question", "answer", "step", "cost_usd")}}
+            for at, data in conn.execute(
+                "SELECT at, data FROM events WHERE task_id = %s AND kind = 'task_asked' ORDER BY id DESC LIMIT 10",
+                (task_id,),
+            ).fetchall()
+        ],
         "log_tail": _tail(log[0] if log else None, log_lines),
     }
+
+
+def _explore_found(conn: psycopg.Connection, task_id: str) -> str | None:
+    """The latest finished explore's findings, as markdown."""
+    row = conn.execute(
+        "SELECT output->>'markdown' FROM steps WHERE task_id = %s AND step = 'explore' AND state = 'finished'"
+        " ORDER BY id DESC LIMIT 1",
+        (task_id,),
+    ).fetchone()
+    return row and row[0]
 
 
 def tasks(

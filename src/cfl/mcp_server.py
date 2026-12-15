@@ -172,7 +172,7 @@ def build() -> MCPServer:
 
     @server.tool()
     def redo(task_id: str, step: str, note: str | None = None) -> dict[str, Any]:
-        """Run a step of the task again (plan | develop | review | checks), with the developer's optional note:
+        """Run a step of the task again (explore | plan | develop | review | checks), with the developer's optional note:
         plan and develop as a new round (a new plan is approved again, then develop gets a round), review and
         checks on the same code; the rest follows and the PR updates. An open checkpoint, PR review, review
         dispute (or for plan, plan approval) is closed as replaced. Only on the developer's request."""
