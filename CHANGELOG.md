@@ -21,7 +21,8 @@ All notable changes to this project are documented here. The format follows
 - An `explore` step (`cfl add --explore`, or `cfl add-step ID explore`): a read-only run before plan that
   finds where the code is, what matters, the options and the questions, then stops at a checkpoint so you
   can attach to it (`cfl attach ID explore`) or add notes. Plan builds on it. `cfl ask ID QUESTION` asks
-  the task's latest saved session (a read-only copy) without stopping it. Also in the MCP (`ask`).
+  the task's latest saved session (a read-only copy, which looks at the code again rather than answering
+  from memory) without stopping it; what it costs counts in the task's cost. Also in the MCP (`ask`).
 - `cfl attach ID [plan|develop]`: continue a step's Claude session yourself, as a fork (plan read-only), or
   `--explore` with a read-only session of your own. The task waits meanwhile; on exit your develop changes
   go to review and checks as a develop round by you, and what you decided becomes notes you approve.

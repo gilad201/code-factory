@@ -43,6 +43,9 @@ MODEL_RUNS = (
     " UNION ALL SELECT task_id, 'notify', data->>'model', (data->>'cost_usd')::numeric,"
     " (data->>'tokens_in')::bigint, (data->>'tokens_out')::bigint, at"
     " FROM events WHERE kind = 'decision_notified' AND data ? 'cost_usd'"
+    " UNION ALL SELECT task_id, 'ask', data->>'model', (data->>'cost_usd')::numeric,"
+    " (data->>'tokens_in')::bigint, (data->>'tokens_out')::bigint, at"
+    " FROM events WHERE kind = 'task_asked' AND data ? 'cost_usd'"
     " UNION ALL SELECT NULL::text, 'inputs', data->>'model', (data->>'cost_usd')::numeric,"
     " (data->>'tokens_in')::bigint, (data->>'tokens_out')::bigint, at"
     " FROM events WHERE kind = 'inputs_synced' AND data ? 'cost_usd')"
@@ -257,6 +260,11 @@ def task(conn: psycopg.Connection, task_id: str, log_lines: int = 20, step_log_l
     log = conn.execute(
         "SELECT log_path FROM steps WHERE task_id = %s AND step <> 'linear' ORDER BY id DESC LIMIT 1", (task_id,)
     ).fetchone()
+    asked = conn.execute(
+        "SELECT coalesce(sum((data->>'cost_usd')::numeric), 0)::float FROM events"
+        " WHERE task_id = %s AND kind = 'task_asked'",
+        (task_id,),
+    ).fetchone()[0]
     at = next((r["step"] for r in runs if r["state"] == "running" and r["step"] not in ("linear", "recheck")), None)
     at = at or next((r["step"] for r in reversed(runs) if r["step"] not in ("linear", "recheck")), None)
     return {
@@ -266,8 +274,9 @@ def task(conn: psycopg.Connection, task_id: str, log_lines: int = 20, step_log_l
         "decisions": [_jsonable(d) for d in decisions],
         "notes": steer.notes(conn, task_id),
         "cost_usd": round(
-            sum(r["cost_usd"] or 0 for r in runs) + sum(d["explain_cost_usd"] or 0 for d in decisions), 4
+            sum(r["cost_usd"] or 0 for r in runs) + sum(d["explain_cost_usd"] or 0 for d in decisions) + asked, 4
         ),
+        "asked_cost_usd": round(asked, 4),
         "log_tail": _tail(log[0] if log else None, log_lines),
     }
 
