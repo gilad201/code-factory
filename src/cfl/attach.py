@@ -81,6 +81,7 @@ def run(
     summarize=agents.ask,
     poll: float = WAIT_POLL,
     sleep: Callable[[float], None] = time.sleep,
+    quick_exit: float = QUICK_EXIT,
 ) -> int:
     with db.connect() as conn:
         tid = ops.task_id(conn, ref)
@@ -112,11 +113,13 @@ def run(
         if session and "session_id" in target and not _session_saved(session):
             session = None
         code = getattr(done, "returncode", 0)
-        if took < QUICK_EXIT and not session:
+        if took < quick_exit and not session:
             out(
                 f"Claude ended after {took:.0f}s (exit code {code}) without a session, so there is nothing to hand"
                 f" back. Run it yourself to see why: cd {target['cwd']} && {' '.join(target['argv'][:4])}"
             )
+        elif not session:
+            out("No message was sent in the session, so there is nothing to summarize.")
         with db.connect() as conn:
             db.event(
                 conn, "attach_ended", task_id=tid, step=target["step"], session=session, cwd=str(target["cwd"]), code=code
@@ -162,7 +165,17 @@ def _resumed_on_any_exit(paused: Callable[[], bool], tid: str, name: str, out):
             with db.connect() as conn:
                 if conn.execute("SELECT state FROM tasks WHERE id = %s", (tid,)).fetchone()[0] == "paused":
                     ops.resume(conn, tid)
-                    out(f"{name} goes on.")
+                    out(_next(conn, tid, name))
+
+
+def _next(conn: psycopg.Connection, tid: str, name: str) -> str:
+    """What the resumed task does now: an open decision it still waits on, else its next step."""
+    waiting = conn.execute(
+        "SELECT d.id, d.kind FROM decisions d WHERE d.task_id = %s AND d.answer IS NULL ORDER BY d.id LIMIT 1", (tid,)
+    ).fetchone()
+    if waiting:
+        return f"{name} is resumed and waits for decision {waiting[0]} ({waiting[1]}): `cfl decisions {waiting[0]}`."
+    return f"{name} is resumed: its next step starts on the factory's next tick."
 
 
 @contextlib.contextmanager

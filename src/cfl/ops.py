@@ -1004,7 +1004,9 @@ def task_id(conn: psycopg.Connection, ref: str) -> str:
     """The id of the task `ref` names: its id or its short name."""
     ref = str(ref).strip()
     row = conn.execute("SELECT id FROM tasks WHERE id = %s OR name = %s ORDER BY id = %s DESC LIMIT 1", (ref, ref, ref))
-    found = row.fetchone()
+    found = row.fetchone() or conn.execute(  # a name it had before (classify renames what cfl add named)
+        "SELECT task_id FROM events WHERE kind = 'task_named' AND data->>'before' = %s ORDER BY id DESC LIMIT 1", (ref,)
+    ).fetchone()
     if found is None:
         raise Refused(f"no task {ref}: give its id (t-...) or its name (cfl status lists both)")
     return found[0]

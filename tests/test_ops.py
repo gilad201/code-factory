@@ -1022,3 +1022,10 @@ def test_tasks_from_before_names_get_one_from_their_title(conn):
     task_id = store.add_task(conn, "add a --json flag", name=None)
     assert store.name_unnamed(conn) == 1
     assert conn.execute("SELECT name FROM tasks WHERE id = %s", (task_id,)).fetchone() == ("add-json-flag",)
+
+
+@pytest.mark.pg
+def test_the_name_cfl_add_printed_still_finds_the_task_after_classify_renames_it(conn):
+    task_id = store.add_task(conn, "add a --json flag")
+    store.set_name(conn, task_id, "json-flag", given=False)
+    assert ops.task_id(conn, "add-json-flag") == task_id == ops.task_id(conn, "json-flag")

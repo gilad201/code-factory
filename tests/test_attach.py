@@ -137,7 +137,8 @@ def test_attach_waits_for_a_running_step_with_the_task_paused_so_nothing_new_sta
         task_id, ask=ask, out=lines.append, sh=terminal, summarize=summary(), poll=0, sleep=lambda _s: ask("tick")
     )
     assert states[0] == "paused" and terminal.state == "paused", "paused while it waits and while you work"
-    assert "Waiting for review to finish" in lines[0] and lines[-1] == "fix-split goes on."
+    assert "Waiting for review to finish" in lines[0]
+    assert lines[-1] == "fix-split is resumed: its next step starts on the factory's next tick."
 
 
 def test_a_task_you_paused_stays_paused_and_you_are_told(conn, task):
@@ -170,3 +171,15 @@ def test_attach_refuses_while_a_step_runs_and_without_a_session(conn, task):
     with pytest.raises(attach.Refused, match="is done"):
         attach.run(other, sh=Terminal(conn, other))
     assert ops.task(conn, task_id)["task"]["state"] == "waiting", "a refused attach changes nothing"
+
+
+def test_on_exit_it_says_what_the_task_waits_for_and_that_no_message_means_no_notes(conn, task):
+    task_id, _, _ = task
+    step = conn.execute("SELECT id FROM steps WHERE task_id = %s", (task_id,)).fetchone()[0]
+    decision = store.ask(conn, task_id, "checkpoint", step, None)
+    lines = []
+
+    looked_only = lambda argv, cwd, env: subprocess.CompletedProcess(argv, 0)  # no message sent: no fork saved
+    attach.run(task_id, ask=answers(), out=lines.append, sh=looked_only, summarize=summary(), quick_exit=0.0)
+    assert "No message was sent in the session, so there is nothing to summarize." in lines
+    assert lines[-1] == f"fix-split is resumed and waits for decision {decision} (checkpoint): `cfl decisions {decision}`."
