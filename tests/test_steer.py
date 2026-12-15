@@ -189,3 +189,37 @@ def test_a_lift_must_name_a_rule_the_repos_have_and_a_real_limit(conn, repo):
     unclassified = store.add_task(conn, "y")
     with pytest.raises(ops.Refused, match="no repos yet"):
         ops.tell(conn, unclassified, "go", allow=[".github/**"])
+
+
+@pytest.mark.pg
+def test_redo_marks_the_step_closes_what_it_replaces_and_keeps_the_note(conn):
+    task_id = store.add_task(conn, "x", kind="bug", pipeline=["plan", "develop", "review", "checks", "pr", "ready"])
+    with pytest.raises(ops.Refused, match="develop hasn't run yet"):
+        ops.redo(conn, task_id, "develop")
+    step = conn.execute(
+        "INSERT INTO steps (task_id, step, state) VALUES (%s, 'develop', 'finished') RETURNING id", (task_id,)
+    ).fetchone()[0]
+    checkpoint = store.ask(conn, task_id, "checkpoint", step, None)
+    reply = ops.redo(conn, task_id, "develop", "use a dataclass")
+    assert reply["next"].startswith("a new develop round")
+    row = conn.execute("SELECT redo, state FROM tasks WHERE id = %s", (task_id,)).fetchone()
+    assert row == ([["develop", step]], "ready")
+    assert conn.execute("SELECT answer FROM decisions WHERE id = %s", (checkpoint,)).fetchone()[0] == "replaced: redo develop"
+    assert [n["text"] for n in ops.task(conn, task_id)["notes"]] == ["use a dataclass"]
+    question = store.ask(conn, task_id, "question", step, None)
+    with pytest.raises(ops.Refused, match=f"decision {question} \\(question\\) is open"):
+        ops.redo(conn, task_id, "develop")
+    for bad, why in (("pr", "redo plan"), ("learn", "redo plan")):
+        with pytest.raises(ops.Refused, match=why):
+            ops.redo(conn, task_id, bad)
+
+
+@pytest.mark.pg
+def test_add_step_puts_it_after_the_step_named_or_where_its_kind_has_it(conn):
+    task_id = store.add_task(conn, "x", kind="bug", pipeline=["plan", "develop", "checks", "pr"])
+    assert ops.add_step(conn, task_id, "review")["pipeline"] == ["plan", "develop", "review", "checks", "pr"]
+    assert ops.add_step(conn, task_id, "learn", after="pr")["pipeline"][-1] == "learn"
+    with pytest.raises(ops.Refused, match="already in"):
+        ops.add_step(conn, task_id, "review")
+    with pytest.raises(ops.Refused, match="isn't in the task's steps"):
+        ops.add_step(conn, task_id, "ready", after="post")

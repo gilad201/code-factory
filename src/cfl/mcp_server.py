@@ -164,6 +164,19 @@ def build() -> MCPServer:
         return call(ops.unhold, task_id, steps, ops.CLI_USER)
 
     @server.tool()
+    def redo(task_id: str, step: str, note: str | None = None) -> dict[str, Any]:
+        """Run a step of the task again (plan | develop | review | checks), with the developer's optional note:
+        plan and develop as a new round (a new plan is approved again, then develop gets a round), review and
+        checks on the same code; the rest follows and the PR updates. An open checkpoint, PR review, review
+        dispute (or for plan, plan approval) is closed as replaced. Only on the developer's request."""
+        return call(ops.redo, task_id, step, note, ops.CLI_USER)
+
+    @server.tool()
+    def add_step(task_id: str, step: str, after: str | None = None) -> dict[str, Any]:
+        """Add a step to the task: after `after` (classify: first), else where its kind has it."""
+        return call(ops.add_step, task_id, step, after, ops.CLI_USER)
+
+    @server.tool()
     def rename(task_id: str, name: str) -> dict[str, Any]:
         """Give a task the developer's own short name (1-5 lowercase words joined by hyphens); classify then
         keeps it. Every tool that takes a task_id takes its name too. Only on the developer's request."""

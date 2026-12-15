@@ -287,7 +287,9 @@ def set_linear_issue(
 
 def snapshot(conn: psycopg.Connection, task_id: str) -> Snapshot:
     cur = conn.cursor(row_factory=dict_row)
-    t = cur.execute("SELECT id, state, pipeline, linear, stop_after FROM tasks WHERE id = %s", (task_id,)).fetchone()
+    t = cur.execute(
+        "SELECT id, state, pipeline, linear, stop_after, redo FROM tasks WHERE id = %s", (task_id,)
+    ).fetchone()
     units = cur.execute("SELECT id, repo, depends_on, state FROM units WHERE task_id = %s ORDER BY id", (task_id,))
     units = tuple(
         Unit(u["id"], u["repo"], tuple(u["depends_on"]), merged=u["state"] == "merged", closed=u["state"] == "closed")
@@ -321,7 +323,13 @@ def snapshot(conn: psycopg.Connection, task_id: str) -> Snapshot:
         (task_id,),
     ).fetchone()[0]
     task = Task(
-        t["id"], t["state"], tuple(t["pipeline"]), bool(t["linear"]), retried_after=fence, stop_after=tuple(t["stop_after"])
+        t["id"],
+        t["state"],
+        tuple(t["pipeline"]),
+        bool(t["linear"]),
+        retried_after=fence,
+        stop_after=tuple(t["stop_after"]),
+        redo=tuple((s, int(after)) for s, after in t["redo"]),
     )
     return Snapshot(task, units, runs, decisions, settings(conn, task_id))
 

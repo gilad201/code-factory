@@ -315,6 +315,11 @@ cfl close <id> --reason <why>                            # a failed or paused ta
   them. The factory's own protections (`.claude/` settings and hooks) are never lifted.
 - `cfl skip ID review` and `cfl unskip ID review`: change the steps, also while another step runs.
   Skipping review or checks keeps the PR a draft, and its body says so.
+- `cfl redo ID STEP [--note TEXT]`: run plan, develop, review or checks again, once, with your note.
+  Plan and develop run as a new round (a new plan is approved again, then develop gets a round); review and
+  checks run again on the same code. What follows comes from the usual loops and the PR updates. An open
+  checkpoint, PR review or review dispute is closed as replaced.
+- `cfl add-step ID STEP [--after STEP]`: add a step the task doesn't have (`--after classify`: first).
 - `cfl hold ID plan develop` and `cfl unhold ID`: checkpoints, as above. `cfl pause ID` stops it now.
 - `cfl attach ID [plan|develop]`: take over the step's Claude session in your terminal. It is a copy:
   the factory's own session stays as it was. Plan opens read-only; develop can edit. `cfl attach ID

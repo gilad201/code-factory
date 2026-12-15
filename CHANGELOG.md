@@ -15,6 +15,9 @@ All notable changes to this project are documented here. The format follows
   a `checkpoint` decision: continue, skip steps, or a note. `cfl tell --allow PATH --limit KEY=VALUE` lifts
   a FACTORY.md rule you name for that task only; the PR lists it. The same in the MCP (`tell`, `skip`,
   `unskip`, `hold`, `unhold`). Plan and develop now keep their Claude sessions; review's aren't kept.
+- `cfl redo ID STEP [--note TEXT]` runs plan, develop, review or checks again with your note (plan and
+  develop as a new round; the rest follows and the PR updates), and `cfl add-step ID STEP [--after STEP]`
+  adds a step. Also in the MCP (`redo`, `add_step`).
 - `cfl attach ID [plan|develop]`: continue a step's Claude session yourself, as a fork (plan read-only), or
   `--explore` with a read-only session of your own. The task waits meanwhile; on exit your develop changes
   go to review and checks as a develop round by you, and what you decided becomes notes you approve.
