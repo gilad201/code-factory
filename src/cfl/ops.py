@@ -1016,14 +1016,26 @@ NOTE_STEPS = ("plan", "develop", "review")  # the steps that read notes
 NO_TELL = ("done", "stopped", "closed")
 
 
-def tell(conn: psycopg.Connection, ref: str, text: str, who: str = CLI_USER) -> dict:
+def tell(
+    conn: psycopg.Connection,
+    ref: str,
+    text: str,
+    who: str = CLI_USER,
+    allow: list[str] | None = None,
+    limits: list[str] | None = None,
+) -> dict:
     """Give a task the developer's note: the running plan, develop or review run gets it live (a Claude one, at
-    its next tool call), else the next one reads it. It never lifts FACTORY.md's rules."""
+    its next tool call), else the next one reads it. It stays inside FACTORY.md's rules, unless the developer
+    lifts some for this task: `allow` names forbidden or decision path entries exactly as the repos' FACTORY.md
+    has them, and `limits` are KEY=VALUE (max_files=40, new_dependencies=true)."""
     tid = task_id(conn, ref)
     text = str(text or "").strip()
     if not text:
         raise Refused("a note can't be empty")
     _require(conn, tid, tuple(s for s in TASK_STATES if s not in NO_TELL), "tell")
+    if allow or limits:
+        lifted_now = _lift(conn, tid, list(allow or ()), list(limits or ()), who)
+        text += "\n\n(The developer lifted for this task: " + "; ".join(steer.describe(lifted_now)) + ".)"
     note_id = conn.execute(
         "INSERT INTO notes (task_id, text, by_who) VALUES (%s, %s, %s) RETURNING id", (tid, text, who)
     ).fetchone()[0]
@@ -1036,7 +1048,42 @@ def tell(conn: psycopg.Connection, ref: str, text: str, who: str = CLI_USER) -> 
         delivery = f"the running {running[0]} gets it now, at its next tool call"
     else:
         delivery = "the next plan, develop or review run reads it"
-    return {"task_id": tid, "note": note_id, "delivery": delivery}
+    reply = {"task_id": tid, "note": note_id, "delivery": delivery}
+    if allow or limits:
+        reply["lifted"] = steer.lifted(conn, tid)
+    return reply
+
+
+def _lift(conn: psycopg.Connection, tid: str, allow: list[str], limits: list[str], who: str) -> dict:
+    """Record the rules the developer lifts for the task; returns just these. Refuses a path no FACTORY.md of
+    the task's repos has, so a lift is always a rule the developer read."""
+    repos = conn.execute("SELECT repos FROM tasks WHERE id = %s", (tid,)).fetchone()[0]
+    if allow and not repos:
+        raise Refused("the task has no repos yet: lift a path once classify has named them")
+    entries = steer.rule_entries(list(repos))
+    now: dict = {"forbidden_paths": [], "decision_paths": [], "limits": {}}
+    for path in allow:
+        kinds = [k for k in ("forbidden_paths", "decision_paths") if path in entries[k]]
+        if not kinds:
+            listed = sorted(entries["forbidden_paths"] | entries["decision_paths"])
+            raise Refused(f"no FACTORY.md of {', '.join(repos)} has {path!r} as a forbidden or decision path; they have: {listed}")
+        for kind in kinds:
+            now[kind].append(path)
+    for item in limits:
+        try:
+            key, value = steer.parse_limit(item)
+        except ValueError as error:
+            raise Refused(str(error)) from None
+        now["limits"][key] = value
+    before = steer.lifted(conn, tid)
+    merged = {
+        "forbidden_paths": sorted({*before.get("forbidden_paths", ()), *now["forbidden_paths"]}),
+        "decision_paths": sorted({*before.get("decision_paths", ()), *now["decision_paths"]}),
+        "limits": {**before.get("limits", {}), **now["limits"]},
+    }
+    conn.execute("UPDATE tasks SET lifted = %s, updated_at = now() WHERE id = %s", (json.dumps(merged), tid))
+    db.event(conn, "rules_lifted", task_id=tid, by=who, **now)
+    return now
 
 
 def skip(conn: psycopg.Connection, ref: str, steps: list[str], who: str = CLI_USER) -> dict:

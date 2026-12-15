@@ -1,18 +1,22 @@
 """What the developer tells a task while it runs (`cfl tell`): notes, read by the model steps.
 
 A note is the developer's own word, so unlike the task's text it is written to a step as an instruction,
-inside FACTORY.md's rules (forbidden and decision paths and limits still hold). Every plan, develop and
+inside FACTORY.md's rules (forbidden and decision paths and limits still hold). Only the developer lifts one
+of those rules, for one task, by naming it (`cfl tell --allow PATH --limit KEY=VALUE`): `lift` applies it
+wherever a step reads the repo's FACTORY.md, and the PR lists it. The factory's own protections (`.claude/`
+settings and hooks, an override's docs/code-factory/**) are never lifted. Every plan, develop and
 review run gets the task's notes in its prompt (`for_prompt`). A Claude run also gets a note added while it
 runs: `inbox` hands new ones to claude.ask, which writes them into the running session, where the agent
 reads them at its next tool call. Each note records the run that got it first.
 """
 
+import dataclasses
 import json
 from collections.abc import Callable
 
 import psycopg
 
-from cfl import db
+from cfl import db, factory_md, paths
 
 LIVE = (
     "A note from the developer, sent while you work. Follow it within the repo's rules (FACTORY.md's forbidden"
@@ -85,3 +89,64 @@ def wire(ctx, prompt: str, schema: dict) -> tuple[str, dict, Callable[[], list[s
         )
     wired = {**schema, "properties": {**schema["properties"], "developer_notes": OUTPUT}}
     return prompt, wired, inbox(ctx.task_id, ctx.step_id)
+
+
+def lifted(conn: psycopg.Connection, task_id: str) -> dict:
+    """The rules the developer lifted for the task: {forbidden_paths: [...], decision_paths: [...], limits: {...}}."""
+    row = conn.execute("SELECT lifted FROM tasks WHERE id = %s", (task_id,)).fetchone()
+    return (row and row[0]) or {}
+
+
+def lift(spec: factory_md.FactoryMd | None, rules: dict) -> factory_md.FactoryMd | None:
+    """The FACTORY.md as this task follows it: the lifted path entries gone, the lifted limits replaced."""
+    if spec is None or not rules:
+        return spec
+    return dataclasses.replace(
+        spec,
+        forbidden_paths=[p for p in spec.forbidden_paths if p not in rules.get("forbidden_paths", ())],
+        decision_paths=[p for p in spec.decision_paths if p not in rules.get("decision_paths", ())],
+        limits={**spec.limits, **rules.get("limits", {})},
+    )
+
+
+def for_task(conn: psycopg.Connection, task_id: str, spec: factory_md.FactoryMd | None) -> factory_md.FactoryMd | None:
+    return lift(spec, lifted(conn, task_id))
+
+
+def parse_limit(text: str) -> tuple[str, object]:
+    """`max_files=40`, `max_changed_lines=1200` or `new_dependencies=true` as (key, value); ValueError says why."""
+    key, sep, value = str(text).partition("=")
+    key, value = key.strip(), value.strip().lower()
+    if not sep or key not in factory_md.LIMIT_KEYS:
+        raise ValueError(f"limit {text!r}: expected KEY=VALUE with KEY one of {sorted(factory_md.LIMIT_KEYS)}")
+    if key == "new_dependencies":
+        if value not in ("true", "false"):
+            raise ValueError(f"limit {text!r}: new_dependencies is true or false")
+        return key, value == "true"
+    if not value.isdigit() or int(value) < 1:
+        raise ValueError(f"limit {text!r}: {key} is a whole number above 0")
+    return key, int(value)
+
+
+def rule_entries(repos: list[str]) -> dict[str, set[str]]:
+    """Every forbidden and decision path entry the task's repos' FACTORY.md (or your override) have."""
+    out: dict[str, set[str]] = {"forbidden_paths": set(), "decision_paths": set()}
+    known = paths.known_repos()
+    for repo in repos:
+        checkout = known.get(repo)
+        try:
+            spec = factory_md.load_published(checkout, fetch=False) if checkout else None
+        except factory_md.Invalid:
+            spec = None
+        if spec is not None:
+            out["forbidden_paths"] |= set(spec.forbidden_paths)
+            out["decision_paths"] |= set(spec.decision_paths)
+    return out
+
+
+def describe(rules: dict) -> list[str]:
+    """The lifted rules, one line each, for the PR and the task's page."""
+    lines = [f"forbidden path `{p}` may be edited" for p in rules.get("forbidden_paths", ())]
+    lines += [f"decision path `{p}` needs no person first" for p in rules.get("decision_paths", ())]
+    lines += [f"limit `{k}` is {json.dumps(v)}" for k, v in (rules.get("limits") or {}).items()]
+    return lines

@@ -309,6 +309,10 @@ cfl close <id> --reason <why>                            # a failed or paused ta
 - `cfl tell ID "use the existing retry helper"`: a note in your words. A running plan, develop or
   review (on Claude) gets it at its next tool call; otherwise the next one reads it. Each step says what it
   did about each note. Notes work inside FACTORY.md's rules: they can't unlock forbidden paths or limits.
+  To lift one for this task only, name it: `cfl tell ID "update the CI workflow" --allow '.github/**'`
+  (a forbidden or decision path, exactly as FACTORY.md has it) or `--limit max_files=40`
+  (`max_changed_lines`, `new_dependencies=true`). Every step follows the lifted rules, and the PR lists
+  them. The factory's own protections (`.claude/` settings and hooks) are never lifted.
 - `cfl skip ID review` and `cfl unskip ID review`: change the steps, also while another step runs.
   Skipping review or checks keeps the PR a draft, and its body says so.
 - `cfl hold ID plan develop` and `cfl unhold ID`: checkpoints, as above. `cfl pause ID` stops it now.

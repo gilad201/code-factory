@@ -14,7 +14,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from cfl import agents, db, develop, factory_md, github_issues, projects, wording, workspace
+from cfl import agents, db, develop, factory_md, github_issues, projects, steer, wording, workspace
 from cfl.pipeline import DEFAULT_PIPELINES
 from cfl.step_types import Context, Result
 
@@ -139,6 +139,8 @@ def body_for(ctx: Context, repo: str, depends_on: list[str], repo_dir: Path | No
         # never its path: the folder is under the developer's home, and the body is published
         where = f"`cfl override status {repo_dir.name}` shows where"
         lines += [f"{OVERRIDE_LINE} on the developer's machine ({where}), not this repo's docs/code-factory/FACTORY.md.", ""]
+    if lifts := steer.describe(steer.lifted(ctx.conn, ctx.task_id)):
+        lines += ["**Rules the developer lifted for this task:**", *[f"- {line}" for line in lifts], ""]
     if passed_over := skipped_safety(ctx.conn, ctx.task_id):
         lines += [
             f"**The developer skipped {' and '.join(passed_over)}** for this task: this PR stays a draft. "

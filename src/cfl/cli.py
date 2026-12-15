@@ -27,6 +27,7 @@ from cfl import (
     projects,
     restart,
     runner,
+    steer,
     store,
     try_it,
     workspace,
@@ -253,12 +254,15 @@ def steer_op(args: argparse.Namespace) -> int:
     """`cfl tell | skip | unskip | hold | unhold TASK ...`: the ops function in args.op."""
     try:
         with db.connect() as conn:
-            reply = args.op(conn, args.task_id, args.what, ops.CLI_USER)
+            lifts = {"allow": args.allow, "limits": args.limit} if args.op is ops.tell else {}
+            reply = args.op(conn, args.task_id, args.what, ops.CLI_USER, **lifts)
     except ops.Refused as error:
         print(f"cfl: {error}", file=sys.stderr)
         return 1
     if "delivery" in reply:
         print(f"note {reply['note']} for {args.task_id}: {reply['delivery']}")
+        for line in steer.describe(reply.get("lifted") or {}):
+            print(f"  lifted for this task: {line}")
     elif "stop_after" in reply:
         held = ", ".join(reply["stop_after"])
         print(f"{args.task_id} stops after: {held}" if held else f"{args.task_id} stops after no step")
@@ -564,6 +568,19 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("task_id")
     p.add_argument("what", metavar="TEXT", help="what to do, change or keep in mind")
+    p.add_argument(
+        "--allow",
+        action="append",
+        metavar="PATH",
+        help="lift one FACTORY.md forbidden or decision path for this task, named exactly as FACTORY.md has it "
+        "(repeatable); the PR lists it",
+    )
+    p.add_argument(
+        "--limit",
+        action="append",
+        metavar="KEY=VALUE",
+        help="raise a FACTORY.md limit for this task: max_files=40, max_changed_lines=1200, new_dependencies=true",
+    )
     p.set_defaults(func=steer_op, op=ops.tell)
     for name, op, text in (
         ("skip", ops.skip, "take steps out of a task's pipeline (skipping review or checks keeps its PR a draft)"),

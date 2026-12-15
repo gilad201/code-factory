@@ -16,7 +16,7 @@ import shlex
 import subprocess
 from pathlib import Path
 
-from cfl import develop, factory_md, workspace
+from cfl import develop, factory_md, steer, workspace
 from cfl.step_types import Context, Result
 
 TEST_FILE = re.compile(r"(^|/)(tests?|__tests__)/|(^|/)test_[^/]+\.py$|_test\.py$|\.(test|spec)\.[jt]sx?$")
@@ -26,7 +26,8 @@ CHANGED = re.compile(r"\{changed(?::([^}]+))?\}")  # {changed}, or {changed:*.py
 
 def run(ctx: Context, log=print) -> Result:
     repo_dir, brief_tests = _unit(ctx, log)
-    return Result(check(repo_dir, factory_md.load(repo_dir), brief_tests, log=log))
+    spec = steer.for_task(ctx.conn, ctx.task_id, factory_md.load(repo_dir))  # with the rules the developer lifted
+    return Result(check(repo_dir, spec, brief_tests, log=log))
 
 
 def check(repo_dir: Path, spec: factory_md.FactoryMd, brief_tests: list[str] = (), log=None) -> dict:

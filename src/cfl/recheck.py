@@ -19,7 +19,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from cfl import checks, db, develop, factory_md, pr, review, workspace
+from cfl import checks, db, develop, factory_md, pr, review, steer, workspace
 from cfl.step_types import Context, Result
 
 MARKER = "<!-- code-factory:recheck {base_sha} -->"
@@ -30,7 +30,7 @@ FAILURE_CHARS = 200
 def run(ctx: Context, gh: pr.Gh = pr.gh, log=print) -> Result:
     branch, url = ctx.conn.execute("SELECT branch, pr_url FROM units WHERE id = %s", (ctx.unit_id,)).fetchone()
     repo_dir = workspace.unit_dir(ctx.conn, ctx.unit_id, log)
-    spec = factory_md.load(repo_dir)
+    spec = steer.for_task(ctx.conn, ctx.task_id, factory_md.load(repo_dir))
     base = spec.base_branch
     view = _view(gh, url, "state,isDraft,headRefOid", repo_dir)
     if view["state"] != "OPEN":

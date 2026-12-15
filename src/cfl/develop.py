@@ -24,6 +24,7 @@ denied to its Edit and Write, and its questions about them go to `operator_quest
 about them again.
 """
 
+import dataclasses
 import difflib
 import hashlib
 import json
@@ -80,6 +81,7 @@ SCHEMA = {
 
 def run(ctx: Context, ask=agents.ask, log=print) -> Result:
     ws = workspace.for_unit(ctx.conn, ctx.unit_id, log)
+    ws = dataclasses.replace(ws, spec=steer.for_task(ctx.conn, ctx.task_id, ws.spec))  # rules the developer lifted
     refuse = _override_forbidden(ws.repo_dir)
     if approved := _approved_claude_edits(ctx):
         return _apply_approved(ctx, ws, *approved, refuse=refuse)

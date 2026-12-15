@@ -30,7 +30,7 @@ from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 import psycopg
 
-from cfl import config, db, linear, ops, paths, restart
+from cfl import config, db, linear, ops, paths, restart, steer
 
 KEEPALIVE_SECONDS = 15
 RETRY_MS = 3000
@@ -919,6 +919,7 @@ def render_task(
         ("Repos", esc(", ".join(task.get("repos") or []))),
         ("Pipeline", esc(" → ".join(task.get("pipeline") or []))),
         *([("Stops after", esc(", ".join(task["stop_after"])))] if task.get("stop_after") else []),
+        *([("Rules you lifted", "<br>".join(esc(x) for x in lifts))] if (lifts := steer.describe(task.get("lifted") or {})) else []),
         ("Cost (notional)", f"${esc(detail.get('cost_usd'))}"),
     ]
     quoted = esc(quote(str(task.get("id")), safe=""))

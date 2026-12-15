@@ -114,7 +114,7 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
     )
     plan = answer.structured
     _sync_units(ctx, plan["units"])
-    specs = _specs(plan["units"], dirs)
+    specs = {repo: steer.for_task(ctx.conn, ctx.task_id, spec) for repo, spec in _specs(plan["units"], dirs).items()}
     plan["claims"] = claims.for_units(
         plan["units"],
         {repo: spec.shared_paths if spec else [] for repo, spec in specs.items()},
