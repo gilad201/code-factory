@@ -93,7 +93,7 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
     model = config.model_for(ctx.conn, ctx.task_id, "develop")
     if not agents.enforces_rules(model):
         refuse = (*refuse, *after_run_refused(ws.spec.forbidden_paths, operator_paths(the_brief)))
-    prompt, wired, notes = steer.wire(ctx, _prompt(the_brief, ws), SCHEMA)
+    prompt, wired, notes, text = steer.wire(ctx, _prompt(the_brief, ws), SCHEMA, text)
     try:
         answer = ask(
             prompt,
