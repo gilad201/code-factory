@@ -123,14 +123,15 @@ def run(decision_id: int, conn=None, ask=agents.ask, run=subprocess.run) -> int:
         if row["answer"] is not None:
             db.event(conn, "decision_notify_skipped", task_id=task_id, decision=decision_id, reason="answered")
             return 0
+        label = f"{row['name']} ({task_id})" if row.get("name") else task_id  # the name says which task
         via = str(config.get("notify.via", conn))
         to = str(config.get("notify.slack_channel", conn)) if via == "slack" else None
         try:
             if via == "desktop":
-                desktop(*message(task_id, row["title"], row["kind"], row["question"]), run=run)
+                desktop(*message(label, row["title"], row["kind"], row["question"]), run=run)
                 db.event(conn, "decision_notified", task_id=task_id, decision=decision_id, via=via)
             else:
-                text = slack_text(task_id, row["title"], row["kind"], row["question"])
+                text = slack_text(label, row["title"], row["kind"], row["question"])
                 answer = slack(conn, text, to, ask)
                 db.event(
                     conn,

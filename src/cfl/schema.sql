@@ -136,6 +136,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS decisions_once ON decisions (kind, step_id);
 -- the Linear issue (ENG-123): the ticket the task came from, or the one sync opened
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS linear_issue_id text;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS linear_issue_url text;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS name text;  -- a short kebab-case name (store.NAME), unique; the id works too
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS name_given boolean NOT NULL DEFAULT false;  -- a person named it: classify keeps it
+CREATE UNIQUE INDEX IF NOT EXISTS tasks_name ON tasks (name);
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS project text;  -- projects.py id; NULL: classify picks it from the repos
 -- closed is a failure a person has dealt with (cfl close). The inline CHECK above never reaches an existing
 -- database, so this pair replaces it (Postgres's default name) and can run again.

@@ -449,7 +449,7 @@ def needs_you(decisions: list[dict], failed: list[dict], prs=()) -> str:
         line = (
             f'{decision_icon(d.get("kind"))} <strong>{decision_label(d.get("kind"))}</strong>'
             f' <span class="muted">{esc(fmt_age(age_since(d.get("created_at"), now)))}</span>'
-            f' {task_link(d.get("task_id"))} {esc(d.get("title"))}<br>{esc(str(d.get("question") or "")[:QUESTION_CHARS])}'
+            f' {task_link(d.get("task_id"))} {titled(d)}<br>{esc(str(d.get("question") or "")[:QUESTION_CHARS])}'
         )
         output = d.get("step_output")
         if d.get("kind") == "pr_human_review" and isinstance(output, dict):
@@ -466,7 +466,7 @@ def needs_you(decisions: list[dict], failed: list[dict], prs=()) -> str:
     for t in failed:
         quoted = esc(quote(str(t.get("id")), safe=""))
         items.append(
-            f"<li>{state_badge('failed')} {task_link(t.get('id'))} {esc(t.get('title'))}"
+            f"<li>{state_badge('failed')} {task_link(t.get('id'))} {titled(t)}"
             f' <span class="muted">{esc(t.get("reason"))}</span>'
             f' <a class="btn btn-warn" href="/task/{quoted}">Open to retry</a></li>'
         )
@@ -753,7 +753,7 @@ def running_now(running: dict) -> str:
         quoted = esc(quote(str(s.get("task_id")), safe=""))
         rows.append([
             "Linear sync" if s.get("step") == "linear" else "step",
-            f"{task_link(s.get('task_id'))} {esc(s.get('title'))}",
+            f"{task_link(s.get('task_id'))} {titled(s)}",
             (
                 f'{esc(fmt_position(s.get("position")) or s.get("step"))} · round {esc(s.get("round"))}'
                 f'<br><span class="muted">{esc(s.get("repo"))}</span>'
@@ -788,7 +788,7 @@ def up_next(tasks: list[dict], factory_paused: bool, several: bool = False) -> s
     rows = [
         [
             task_link(t["id"]),
-            *cells(t, "title"),
+            titled(t),
             *([esc(t.get("project") or "?")] if several else []),
             state_badge(t.get("state"), task_label(t, factory_paused)),
             esc(fmt_position(t.get("position")) or "-"),
@@ -852,7 +852,7 @@ def all_tasks(listing: dict) -> str:
     rows = [
         [
             task_link(t["id"]),
-            *cells(t, "title"),
+            titled(t),
             *([esc(t.get("project") or "?")] if several else []),
             state_badge(t.get("state")),
             linear_link(t.get("linear_issue_id"), t.get("linear_issue_url")),
@@ -908,6 +908,7 @@ def render_task(
     )
     badge = state_badge(state, label)
     header = [
+        *([("Name", f'<strong class="task-name">{esc(task["name"])}</strong>')] if task.get("name") else []),
         ("State", badge),
         ("Reason", esc(task.get("reason"))),
         ("Kind", esc(task.get("kind"))),
@@ -1385,6 +1386,12 @@ def render_costs(today: dict, week: dict) -> str:
 
 def cells(row: dict, *keys: str) -> list[str]:
     return [esc(row.get(key)) for key in keys]
+
+
+def titled(row: dict) -> str:
+    """A task's short name, then its title: how a person tells tasks apart at a glance."""
+    title = esc(row.get("title"))
+    return f'<strong class="task-name">{esc(row["name"])}</strong> {title}' if row.get("name") else title
 
 
 def task_link(task_id) -> str:

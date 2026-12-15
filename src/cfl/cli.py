@@ -45,6 +45,7 @@ def up(_: argparse.Namespace) -> int:
         return 1
     with db.connect() as conn:
         db.apply_schema(conn)
+        store.name_unnamed(conn)
         db.event(conn, "cfl_up", postgres=choice.provider)
     print(f"cfl: state ready at {paths.dsn()} (Postgres: {choice.provider}, {choice.why})")
     if _daemon_pid() is None:
@@ -143,7 +144,8 @@ def add(args: argparse.Namespace) -> int:
                 print(f"cfl: {error}", file=sys.stderr)
                 return 1
         task_id = store.add_task(conn, args.title, **fields)
-    print(task_id)
+        name = conn.execute("SELECT name FROM tasks WHERE id = %s", (task_id,)).fetchone()[0]
+    print(f"{task_id}  {name}" if name else task_id)
     return 0
 
 
@@ -163,12 +165,12 @@ def show_task(task_id: str) -> int:
             print(f"cfl: {error}", file=sys.stderr)
             return 1
     task = info["task"]
-    print(f"{task['id']}  {task['state']}  {task['title']}")
+    print(f"{task['id']}  {task.get('name') or '-'}  {task['state']}  {task['title']}")
     if task.get("reason"):
         print(f"  reason: {task['reason']}")
     print(f"  project: {task.get('project') or '-'}   repos: {', '.join(task.get('repos') or []) or '-'}"
           f"   cost: ${info['cost_usd']:.2f}")
-    if task.get("position"):
+    if "/" in (task.get("position") or ""):  # a step outside the pipeline (recheck) has no place in it
         at = task["position"].split()[-1]
         steps = ["classify", *(s for s in task.get("pipeline") or () if s != "classify")]
         line = " → ".join(f"[{s}]" if s == at else s for s in steps) + ("" if task.get("pipeline") else " → ?")
@@ -193,7 +195,7 @@ def status(args: argparse.Namespace) -> int:
     states = list(dict.fromkeys(s for group in args.state for s in group)) if args.state else None
     with db.connect() as conn:
         rows = conn.execute(
-            f"SELECT t.id, t.state, coalesce(t.reason, ''), t.title, t.project, t.repos, t.pipeline, {ops.AT_STEP}"
+            f"SELECT t.id, t.name, t.state, coalesce(t.reason, ''), t.title, t.project, t.repos, t.pipeline, {ops.AT_STEP}"
             " FROM tasks t WHERE %(states)s::text[] IS NULL OR t.state = ANY(%(states)s)"
             " ORDER BY t.created_at DESC LIMIT %(limit)s",
             {"states": states, "limit": ops.STATUS_LIMIT},
@@ -202,12 +204,13 @@ def status(args: argparse.Namespace) -> int:
             every = projects.all_projects()
         except config.Invalid:
             every = {}
-        for task_id, state, reason, title, project, repos, pipeline, at_step in rows:
+        wide = max((len(row[1] or "-") for row in rows), default=1)
+        for task_id, name, state, reason, title, project, repos, pipeline, at_step in rows:
             if not project and repos and len(every) > 1:  # a task from before projects: its repo's project
                 project = getattr(projects.of_repo(repos[0], every), "id", None)
             where = f"[{project or '-'}] " if len(every) > 1 else ""
             at = ops.position(pipeline, at_step)
-            print(f"{task_id}  {state:<8} {at:<14} {where}{title[:60]}  {reason[:60]}")
+            print(f"{task_id}  {name or '-':<{wide}}  {state:<8} {at:<14} {where}{title[:50]}  {reason[:60]}")
         if not rows and states:
             print("no tasks that are " + ", ".join(states))
         print(restart.status_line(conn, _daemon_pid()))
@@ -235,6 +238,17 @@ def accept(args: argparse.Namespace) -> int:
     for run in reply["accepted_checks"]:
         print(f"accepted checks run {run['step_id']}: {'; '.join(run['failures'])}")
     print(f"{args.task_id} ready: {reply['note']}")
+    return 0
+
+
+def rename(args: argparse.Namespace) -> int:
+    try:
+        with db.connect() as conn:
+            reply = ops.rename(conn, args.task_id, args.name)
+    except ops.Refused as error:
+        print(f"cfl: {error}", file=sys.stderr)
+        return 1
+    print(f"{reply['id']}  {reply['name']}")
     return 0
 
 
@@ -491,7 +505,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--project", help="the project it is for (an id from cfl doctor); classify picks one otherwise")
     p.set_defaults(func=add)
     p = sub.add_parser("status", help="the latest 20 tasks (--state to see only some states), or one task with its ID")
-    p.add_argument("task_id", nargs="?", help="one task: its steps, PRs and what it waits for")
+    p.add_argument("task_id", nargs="?", help="one task (its id or name): its steps, PRs and what it waits for")
     groups = ops.state_groups()
     p.add_argument(
         "--state",
@@ -516,6 +530,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("task_id")
     p.add_argument("--reason", required=True, help="why the failures are fine, e.g. the lockfile is part of the upgrade")
     p.set_defaults(func=accept)
+    p = sub.add_parser("rename", help="give a task your own short name (classify then keeps it); names work as ids")
+    p.add_argument("task_id")
+    p.add_argument("name", help="1-5 lowercase words joined by hyphens, like split-rounding")
+    p.set_defaults(func=rename)
     for name, op, text in (
         (
             "retry",
@@ -620,6 +638,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("decision_id", type=int)
     p.set_defaults(func=lambda a: notify.run(a.decision_id))
     args = parser.parse_args(argv)
+    if getattr(args, "task_id", None):  # every command that takes a task takes its id or its short name
+        try:
+            with db.connect() as conn:
+                args.task_id = ops.task_id(conn, args.task_id)
+        except ops.Refused as error:
+            print(f"cfl: {error}", file=sys.stderr)
+            return 1
     return args.func(args)
 
 

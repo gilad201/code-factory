@@ -647,6 +647,7 @@ def test_the_mcp_serves_the_tools_and_a_refusal_is_a_tool_error_with_why(conn, p
     names = {t.name for t in asyncio.run(server.list_tools())}
     assert names == {
         "add_tasks",
+        "rename",
         "status",
         "task",
         "decisions",
@@ -990,3 +991,29 @@ def test_accepting_failed_checks_marks_them_and_sends_the_task_on(conn):
 )
 def test_position_is_the_steps_place_among_classify_and_the_pipeline(pipeline, step, shown):
     assert ops.position(pipeline, step) == shown
+
+
+@pytest.mark.pg
+def test_a_task_has_a_unique_short_name_that_works_wherever_its_id_does(conn):
+    first = store.add_task(conn, "Fix: the split's rounding loses a cent")
+    second = store.add_task(conn, "fix the split rounding, loses a cent")
+    names = dict(conn.execute("SELECT id, name FROM tasks").fetchall())
+    assert names[first] == "fix-split-rounding-loses" and names[second] == "fix-split-rounding-loses-2"
+    third = store.add_task(conn, "fix: split’s rounding")
+    assert conn.execute("SELECT name FROM tasks WHERE id = %s", (third,)).fetchone() == ("fix-split-rounding",)
+    assert ops.task_id(conn, "fix-split-rounding-loses") == first and ops.task_id(conn, first) == first
+    with pytest.raises(ops.Refused, match="no task nope"):
+        ops.task_id(conn, "nope")
+    assert ops.rename(conn, "fix-split-rounding", "short-one") == {"id": third, "name": "short-one"}
+    for bad, why in (("Two Words", "lowercase"), ("t-abc123", "lowercase"), ("fix-split-rounding-loses", "another task")):
+        with pytest.raises(ops.Refused, match=why):
+            ops.rename(conn, third, bad)
+    assert store.add_task(conn, "t-abc123") and store.name_from("t-abc123") == ""
+    assert store.name_from("fix: splitbill's shares don't add up") == "fix-splitbill-shares-dont"
+
+
+@pytest.mark.pg
+def test_tasks_from_before_names_get_one_from_their_title(conn):
+    task_id = store.add_task(conn, "add a --json flag", name=None)
+    assert store.name_unnamed(conn) == 1
+    assert conn.execute("SELECT name FROM tasks WHERE id = %s", (task_id,)).fetchone() == ("add-json-flag",)

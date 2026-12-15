@@ -1,6 +1,7 @@
 """Rows <-> the pipeline's snapshot, and the writes the tick makes. All SQL for tasks lives here."""
 
 import json
+import re
 import secrets
 from typing import TYPE_CHECKING
 
@@ -26,8 +27,65 @@ QUESTIONS = {
 }
 
 
+# A task's short name: 1-5 lowercase words joined by hyphens, at most 40 characters, never shaped like an id.
+NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+){0,4}")
+NAME_MAX = 40
+TASK_ID = re.compile(r"t-[0-9a-f]{6}")
+FILLER = frozenset({
+    "a", "an", "the", "to", "of", "in", "on", "for", "and", "or", "with", "when", "it", "its", "that", "this", "is",
+    "are", "be", "by", "from", "as", "at", "into", "than", "then", "so", "please", "should", "would", "can",
+    "could", "we", "our", "my", "i", "you", "your",
+})  # fmt: skip
+
+
+def name_from(text: str, words: int = 4) -> str:
+    """A name from free text: its first few words that say something, kebab-case. "" when none do."""
+    text = re.sub(r"['’]", "", re.sub(r"['’]s\b", "", text.lower()))  # splitbill's -> splitbill, don't -> dont
+    tokens = re.findall(r"[a-z0-9]+", text)
+    found = [w for w in tokens if w not in FILLER]
+    name = "-".join(found[:words])[:NAME_MAX].strip("-")
+    return "" if TASK_ID.fullmatch(name) else name
+
+
+def free_name(conn: psycopg.Connection, base: str, task_id: str | None = None) -> str | None:
+    """`base` (a valid name, or ""), or with -2, -3 ... when another task has it; None for ""."""
+    if not base:
+        return None
+    for n in range(1, 1000):
+        name = base if n == 1 else f"{base[: NAME_MAX - len(str(n)) - 1].rstrip('-')}-{n}"
+        taken = conn.execute("SELECT 1 FROM tasks WHERE name = %s AND id IS DISTINCT FROM %s", (name, task_id))
+        if taken.fetchone() is None:
+            return name
+    return None
+
+
+def set_name(conn: psycopg.Connection, task_id: str, wanted: str, given: bool) -> str | None:
+    """Name the task. A person's name (`given`) always wins; another (classify's) only replaces one that wasn't
+    given. Returns the name it has now."""
+    current, was_given = conn.execute("SELECT name, name_given FROM tasks WHERE id = %s", (task_id,)).fetchone()
+    if was_given and not given:
+        return current
+    name = free_name(conn, wanted if given else name_from(wanted, words=5), task_id)
+    if name is None or (name == current and was_given == given):
+        return current
+    conn.execute("UPDATE tasks SET name = %s, name_given = %s, updated_at = now() WHERE id = %s", (name, given, task_id))
+    db.event(conn, "task_named", task_id=task_id, name=name, given=given, before=current)
+    return name
+
+
+def name_unnamed(conn: psycopg.Connection) -> int:
+    """Name the tasks from before names, oldest first, from their titles (cfl up). Returns how many."""
+    named = 0
+    for task_id, title in conn.execute("SELECT id, title FROM tasks WHERE name IS NULL ORDER BY created_at, id").fetchall():
+        if name := free_name(conn, name_from(title)):
+            conn.execute("UPDATE tasks SET name = %s WHERE id = %s", (name, task_id))
+            named += 1
+    return named
+
+
 def add_task(conn: psycopg.Connection, title: str, *, source: str = "text", body: str = "", **fields) -> str:
     task_id = "t-" + secrets.token_hex(3)
+    fields.setdefault("name", free_name(conn, name_from(title)))
     columns = {"id": task_id, "title": title, "source": source, "body": body, **fields}
     names = ", ".join(columns)
     marks = ", ".join(["%s"] * len(columns))
@@ -366,7 +424,7 @@ def decision_to_explain(conn: psycopg.Connection, decision_id: int) -> dict | No
 def decision_to_notify(conn: psycopg.Connection, decision_id: int) -> dict | None:
     cur = conn.cursor(row_factory=dict_row)
     return cur.execute(
-        "SELECT d.task_id, d.kind, d.question, d.answer, t.title"
+        "SELECT d.task_id, d.kind, d.question, d.answer, t.title, t.name"
         " FROM decisions d JOIN tasks t ON t.id = d.task_id WHERE d.id = %s",
         (decision_id,),
     ).fetchone()
