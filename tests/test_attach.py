@@ -1,0 +1,131 @@
+"""cfl attach: a task's plan or develop session continued by the developer as a fork, or an explore session of
+their own; the task waits meanwhile, their changes go to review and checks, and what they decided becomes notes."""
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+from conftest import make_repo
+
+from cfl import attach, ops, steer, store
+from cfl.claude import Answer
+
+pytestmark = pytest.mark.pg
+RULES = (Path(attach.__file__).parent / "try_repo/docs/code-factory/FACTORY.md").read_text()  # forbids uv.lock
+
+
+@pytest.fixture
+def task(conn, pg_dsn, monkeypatch, tmp_path):
+    """fix-split: a develop run whose session is kept, in a real worktree with splitbill's FACTORY.md."""
+    monkeypatch.setenv("CFL_DSN", pg_dsn)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    worktree = make_repo(tmp_path, "api", {"docs/code-factory/FACTORY.md": RULES, "core.py": "x = 1\n"})
+    task_id = store.add_task(conn, "fix the split", repos=["acme/api"], pipeline=["develop", "review", "checks", "pr"])
+    store.set_state(conn, task_id, "waiting")
+    unit = conn.execute(
+        "INSERT INTO units (task_id, repo, worktree, branch) VALUES (%s, 'acme/api', %s, 'factory/x') RETURNING id",
+        (task_id, str(worktree)),
+    ).fetchone()[0]
+    session = {"id": "s-dev", "cwd": str(worktree)}
+    conn.execute(
+        "INSERT INTO steps (task_id, unit_id, step, state, output) VALUES (%s, %s, 'develop', 'finished', %s)",
+        (task_id, unit, json.dumps({"summary": "fixed it", "session": session})),
+    )
+    return task_id, worktree, unit
+
+
+class Terminal:
+    """The developer's interactive claude: records the argv and the task's state while it runs, makes their
+    edits, and writes the forked session's file as Claude Code would."""
+
+    def __init__(self, conn, task_id, edit=None):
+        self.conn, self.task_id, self.edit, self.argv, self.state = conn, task_id, edit, None, None
+
+    def __call__(self, argv, cwd, env):
+        self.argv = argv
+        self.state = self.conn.execute("SELECT state FROM tasks WHERE id = %s", (self.task_id,)).fetchone()[0]
+        if self.edit:
+            for path, text in self.edit.items():
+                (Path(cwd) / path).write_text(text)
+        folder = attach.sessions_root() / attach.re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "s-fork.jsonl").write_text("{}\n")
+        return subprocess.CompletedProcess(argv, 0)
+
+
+def answers(*typed):
+    queue = list(typed)
+    return lambda _question: queue.pop(0)
+
+
+def summary(*notes, seen=None):
+    def ask(prompt, **kw):
+        if seen is not None:
+            seen.append(kw)
+        return Answer({"notes": list(notes)}, "", "haiku", 0.0, 0, 0)
+
+    return ask
+
+
+def test_attaching_to_develop_forks_it_your_changes_go_to_review_and_your_decisions_become_notes(conn, task):
+    task_id, worktree, _ = task
+    terminal, seen, lines = Terminal(conn, task_id, {"core.py": "x = 2\n"}), [], []
+    code = attach.run("fix-split", ask=answers("", "", "y"), out=lines.append, sh=terminal,
+                      summarize=summary("keep x an int", seen=seen))
+    assert code == 0 and terminal.state == "paused", "nothing starts while you work"
+    assert terminal.argv[1:] == ["--resume", "s-dev", "--fork-session"], "a copy, and develop can edit"
+    assert seen[0]["resume"] == "s-fork", "the notes come from your session, not the factory's"
+    person = conn.execute(
+        "SELECT round, model, output FROM steps WHERE task_id = %s AND model = 'person'", (task_id,)
+    ).fetchone()
+    assert person[:2] == (2, "person") and person[2]["by_person"] and person[2]["commit"]
+    assert subprocess.run(["git", "-C", str(worktree), "status", "--porcelain"], check=True, capture_output=True, text=True).stdout == ""
+    assert "keep x an int" in steer.notes(conn, task_id)[0]["text"]
+    assert conn.execute("SELECT state FROM tasks WHERE id = %s", (task_id,)).fetchone()[0] == "ready"
+
+
+def test_a_forbidden_change_isnt_committed_and_stays_yours(conn, task):
+    task_id, worktree, _ = task
+    lines = []
+    attach.run(task_id, ask=answers("n"), out=lines.append, sh=Terminal(conn, task_id, {"uv.lock": "x"}), summarize=summary())
+    assert any("Not committed: uv.lock" in line for line in lines)
+    assert (worktree / "uv.lock").read_text() == "x", "your file is never put back"
+    assert conn.execute("SELECT count(*) FROM steps WHERE model = 'person'").fetchone() == (0,)
+    assert conn.execute("SELECT state FROM tasks WHERE id = %s", (task_id,)).fetchone()[0] == "ready"
+
+
+def test_a_plan_session_opens_read_only(conn, task):
+    task_id, worktree, _ = task
+    conn.execute(
+        "INSERT INTO steps (task_id, step, state, output) VALUES (%s, 'plan', 'finished', %s)",
+        (task_id, json.dumps({"session": {"id": "s-plan", "cwd": str(worktree)}})),
+    )
+    terminal = Terminal(conn, task_id)
+    attach.run(task_id, "plan", ask=answers("n"), out=lambda _: None, sh=terminal, summarize=summary())
+    assert terminal.argv[1:] == ["--resume", "s-plan", "--fork-session", "--permission-mode", "plan"]
+
+
+def test_explore_is_your_own_read_only_session_and_can_be_continued(conn, task):
+    task_id, _, _ = task
+    first = Terminal(conn, task_id)
+    attach.run(task_id, explore=True, ask=answers("n"), out=lambda _: None, sh=first, summarize=summary())
+    assert first.argv[1] == "--session-id" and first.argv[3:5] == ["--permission-mode", "plan"]
+    assert "fix the split" in first.argv[-1] and "fixed it" in first.argv[-1], "it starts from what the task knows"
+    again = Terminal(conn, task_id)
+    attach.run(task_id, explore=True, ask=answers("", "n"), out=lambda _: None, sh=again, summarize=summary())
+    assert again.argv[1:3] == ["--resume", first.argv[2]]
+
+
+def test_attach_refuses_while_a_step_runs_and_without_a_session(conn, task):
+    task_id, _, unit = task
+    conn.execute("INSERT INTO steps (task_id, unit_id, step) VALUES (%s, %s, 'review')", (task_id, unit))
+    with pytest.raises(attach.Refused, match="review is running"):
+        attach.run(task_id, sh=Terminal(conn, task_id))
+    other = store.add_task(conn, "y")
+    with pytest.raises(attach.Refused, match="no saved plan or develop session"):
+        attach.run(other, sh=Terminal(conn, other))
+    store.set_state(conn, other, "done")
+    with pytest.raises(attach.Refused, match="is done"):
+        attach.run(other, sh=Terminal(conn, other))
+    assert ops.task(conn, task_id)["task"]["state"] == "waiting", "a refused attach changes nothing"

@@ -316,8 +316,13 @@ cfl close <id> --reason <why>                            # a failed or paused ta
 - `cfl skip ID review` and `cfl unskip ID review`: change the steps, also while another step runs.
   Skipping review or checks keeps the PR a draft, and its body says so.
 - `cfl hold ID plan develop` and `cfl unhold ID`: checkpoints, as above. `cfl pause ID` stops it now.
-- Plan and develop keep their Claude session (explore will too), so a later `cfl attach` can resume it.
-  Review's sessions aren't kept.
+- `cfl attach ID [plan|develop]`: take over the step's Claude session in your terminal. It is a copy:
+  the factory's own session stays as it was. Plan opens read-only; develop can edit. `cfl attach ID
+  --explore` starts a read-only session of your own in the task's folder, told what the task knows so far
+  (a later `--explore` offers to continue it). The task waits while you're in. When you `/exit`:
+  your develop changes are committed as a develop round by you (never a forbidden path), so review and
+  checks run on them and the PR updates; then cfl writes what you found and decided as notes, which you
+  save, edit or drop. Plan and develop keep their sessions for this; review's aren't kept.
 
 ## 8. Make it yours
 

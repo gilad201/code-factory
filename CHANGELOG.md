@@ -14,7 +14,10 @@ All notable changes to this project are documented here. The format follows
   PR a draft that says so. `cfl hold ID STEP...` (or `cfl add --stop-after`) stops after those steps with
   a `checkpoint` decision: continue, skip steps, or a note. `cfl tell --allow PATH --limit KEY=VALUE` lifts
   a FACTORY.md rule you name for that task only; the PR lists it. The same in the MCP (`tell`, `skip`,
-  `unskip`, `hold`, `unhold`). Plan and develop now keep their Claude sessions, for `cfl attach`; review's aren't kept.
+  `unskip`, `hold`, `unhold`). Plan and develop now keep their Claude sessions; review's aren't kept.
+- `cfl attach ID [plan|develop]`: continue a step's Claude session yourself, as a fork (plan read-only), or
+  `--explore` with a read-only session of your own. The task waits meanwhile; on exit your develop changes
+  go to review and checks as a develop round by you, and what you decided becomes notes you approve.
 
 - Every task has a short name, like `split-rounding`: made from its text when it is added, then by
   classify. `cfl rename ID NAME` (and the MCP's `rename`) gives it your own, which classify keeps. Every
