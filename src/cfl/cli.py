@@ -272,6 +272,45 @@ def steer_op(args: argparse.Namespace) -> int:
     return 0
 
 
+def show_decisions(args: argparse.Namespace) -> int:
+    """`cfl decisions [ID]`: what waits for you; with an id, that one in full (a plan's text, the suggestion)."""
+    with db.connect() as conn:
+        try:
+            rows = [ops.decision(conn, args.decision_id)] if args.decision_id else ops.decisions(conn)["decisions"]
+        except ops.Refused as error:
+            print(f"cfl: {error}", file=sys.stderr)
+            return 1
+    if not rows:
+        print("nothing waits for you")
+    for d in rows:
+        print(f"{d['id']}  {d.get('name') or d['task_id']}  {d['kind']}: {d['question']}")
+        options = [str(o) for o in d.get("options") or []]
+        if options:
+            print(f"    answers: {' | '.join(options)}")
+        suggested = (d.get("explanation") or {}).get("suggested_answer")
+        if suggested:
+            print(f"    suggested: {suggested}")
+        if args.decision_id:
+            if d.get("answer") is not None:
+                print(f"    answered: {d['answer']} (by {d.get('answered_by')})")
+            plan = (d.get("step_output") or {}).get("markdown")
+            if plan:
+                print("\n" + plan + "\n")
+        print(f"    cfl answer {d['id']} TEXT   ·   http://{paths.DASHBOARD_HOST}:{paths.dashboard_port()}/decision/{d['id']}")
+    return 0
+
+
+def answer_decision(args: argparse.Namespace) -> int:
+    try:
+        with db.connect() as conn:
+            reply = ops.answer(conn, args.decision_id, args.text, ops.CLI_USER)
+    except ops.Refused as error:
+        print(f"cfl: {error}", file=sys.stderr)
+        return 1
+    print(f"decision {args.decision_id} answered" + ("; the task goes on" if reply.get("continues") else ""))
+    return 0
+
+
 def run_attach(args: argparse.Namespace) -> int:
     if not sys.stdin.isatty():
         print("cfl: attach opens an interactive Claude session: run it in a terminal", file=sys.stderr)
@@ -607,6 +646,13 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("task_id")
         p.add_argument("what", metavar="STEP", nargs="*" if name == "unhold" else "+")
         p.set_defaults(func=steer_op, op=op)
+    p = sub.add_parser("decisions", help="what waits for your answer; with an id, that decision in full (a plan's text)")
+    p.add_argument("decision_id", type=int, nargs="?")
+    p.set_defaults(func=show_decisions)
+    p = sub.add_parser("answer", help="answer a decision: approve, an option, or your own words (cfl decisions lists them)")
+    p.add_argument("decision_id", type=int)
+    p.add_argument("text", metavar="TEXT")
+    p.set_defaults(func=answer_decision)
     p = sub.add_parser(
         "attach",
         help="take over a task's plan or develop session in your terminal (a copy; plan read-only), or explore it "

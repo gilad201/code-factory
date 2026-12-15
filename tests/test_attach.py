@@ -50,7 +50,8 @@ class Terminal:
                 (Path(cwd) / path).write_text(text)
         folder = attach.sessions_root() / attach.re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / "s-fork.jsonl").write_text("{}\n")
+        named = argv[argv.index("--session-id") + 1] if "--session-id" in argv else None
+        (folder / f"{named or 's-fork'}.jsonl").write_text("{}\n")
         return subprocess.CompletedProcess(argv, 0)
 
 
@@ -117,11 +118,51 @@ def test_explore_is_your_own_read_only_session_and_can_be_continued(conn, task):
     assert again.argv[1:3] == ["--resume", first.argv[2]]
 
 
+def test_attach_waits_for_a_running_step_with_the_task_paused_so_nothing_new_starts(conn, task):
+    task_id, _, unit = task
+    review = conn.execute(
+        "INSERT INTO steps (task_id, unit_id, step) VALUES (%s, %s, 'review') RETURNING id", (task_id, unit)
+    ).fetchone()[0]
+    states, lines = [], []
+
+    def ask(question):
+        if question.startswith("review is running"):
+            return ""
+        states.append(conn.execute("SELECT state FROM tasks WHERE id = %s", (task_id,)).fetchone()[0])
+        conn.execute("UPDATE steps SET state = 'finished' WHERE id = %s", (review,))  # the step ends meanwhile
+        return "n"
+
+    terminal = Terminal(conn, task_id)
+    attach.run(
+        task_id, ask=ask, out=lines.append, sh=terminal, summarize=summary(), poll=0, sleep=lambda _s: ask("tick")
+    )
+    assert states[0] == "paused" and terminal.state == "paused", "paused while it waits and while you work"
+    assert "Waiting for review to finish" in lines[0] and lines[-1] == "fix-split goes on."
+
+
+def test_a_task_you_paused_stays_paused_and_you_are_told(conn, task):
+    task_id, _, _ = task
+    ops.pause(conn, task_id)
+    lines = []
+    attach.run(task_id, ask=answers("n"), out=lines.append, sh=Terminal(conn, task_id), summarize=summary())
+    assert lines[-1] == "fix-split is still paused, as it was before you attached: `cfl resume fix-split` continues it."
+
+
+def test_a_claude_that_ends_at_once_is_reported_and_asks_nothing(conn, task):
+    task_id, _, _ = task
+    lines = []
+    quick = lambda argv, cwd, env: subprocess.CompletedProcess(argv, 1)  # saves no session
+    attach.run(task_id, ask=answers(), out=lines.append, sh=quick, summarize=summary())
+    assert any(line.startswith("Claude ended after 0s (exit code 1) without a session") for line in lines)
+
+
 def test_attach_refuses_while_a_step_runs_and_without_a_session(conn, task):
     task_id, _, unit = task
     conn.execute("INSERT INTO steps (task_id, unit_id, step) VALUES (%s, %s, 'review')", (task_id, unit))
-    with pytest.raises(attach.Refused, match="review is running"):
-        attach.run(task_id, sh=Terminal(conn, task_id))
+    asked = []
+    no = lambda question: asked.append(question) or "n"
+    assert attach.run(task_id, ask=no, sh=Terminal(conn, task_id)) == 1
+    assert asked == ["review is running. Wait for it to finish, then attach? [Y/n] "]
     other = store.add_task(conn, "y")
     with pytest.raises(attach.Refused, match="no saved plan or develop session"):
         attach.run(other, sh=Terminal(conn, other))
