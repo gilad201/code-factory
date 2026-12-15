@@ -269,7 +269,8 @@ def test_a_task_name_works_as_its_id_and_rename_sets_it(state, capsys):
     assert cli.main(["pause", "fix-split"]) == 0 and capsys.readouterr().out.startswith(f"{task_id} paused")
     assert cli.main(["rename", task_id, "rounding"]) == 0 and f"{task_id}  rounding" in capsys.readouterr().out
     assert cli.main(["status", "rounding"]) == 0 and "rounding  paused" in capsys.readouterr().out
-    assert cli.main(["resume", "fix-split"]) == 1 and "no task fix-split" in capsys.readouterr().err
+    assert cli.main(["resume", "fix-split"]) == 0, "the name it had before still finds it"
+    assert cli.main(["status", "no-such-task"]) == 1 and "no task no-such-task" in capsys.readouterr().err
 
 
 @pytest.mark.pg
