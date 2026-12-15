@@ -18,6 +18,9 @@ All notable changes to this project are documented here. The format follows
 - `cfl attach ID [plan|develop]`: continue a step's Claude session yourself, as a fork (plan read-only), or
   `--explore` with a read-only session of your own. The task waits meanwhile; on exit your develop changes
   go to review and checks as a develop round by you, and what you decided becomes notes you approve.
+  If a step is running it offers to wait (the task paused meanwhile), and it resumes the task however it
+  ends (Ctrl-C, a closed terminal).
+- `cfl decisions [N]` lists what waits for you (with N, a plan's full text) and `cfl answer N TEXT` answers it.
 
 - Every task has a short name, like `split-rounding`: made from its text when it is added, then by
   classify. `cfl rename ID NAME` (and the MCP's `rename`) gives it your own, which classify keeps. Every

@@ -270,3 +270,20 @@ def test_a_task_name_works_as_its_id_and_rename_sets_it(state, capsys):
     assert cli.main(["rename", task_id, "rounding"]) == 0 and f"{task_id}  rounding" in capsys.readouterr().out
     assert cli.main(["status", "rounding"]) == 0 and "rounding  paused" in capsys.readouterr().out
     assert cli.main(["resume", "fix-split"]) == 1 and "no task fix-split" in capsys.readouterr().err
+
+
+@pytest.mark.pg
+def test_decisions_are_listed_shown_and_answered_in_the_terminal(state, capsys):
+    task_id = store.add_task(state, "fix the split")
+    step = state.execute(
+        "INSERT INTO steps (task_id, step, state, output) VALUES (%s, 'plan', 'finished', %s) RETURNING id",
+        (task_id, '{"markdown": "**Round the cents**"}'),
+    ).fetchone()[0]
+    decision = store.ask(state, task_id, "plan_approval", step, None)
+    assert cli.main(["decisions"]) == 0
+    listed = capsys.readouterr().out
+    assert f"{decision}  fix-split  plan_approval: Approve this plan?" in listed and f"cfl answer {decision} TEXT" in listed
+    assert cli.main(["decisions", str(decision)]) == 0 and "**Round the cents**" in capsys.readouterr().out
+    assert cli.main(["answer", str(decision), "approve"]) == 0 and "answered" in capsys.readouterr().out
+    assert cli.main(["answer", str(decision), "approve"]) == 1 and "already answered" in capsys.readouterr().err
+    assert cli.main(["decisions"]) == 0 and "nothing waits for you" in capsys.readouterr().out

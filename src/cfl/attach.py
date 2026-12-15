@@ -15,11 +15,14 @@ While attached the task is paused, so no step starts under the developer. When t
 - the task resumes.
 """
 
+import contextlib
 import json
 import os
 import re
+import signal
 import subprocess
 import tempfile
+import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -43,6 +46,8 @@ SUMMARIZE = (
     " said or confirmed, nothing you only suggested. No notes when there is nothing to pass on."
 )
 Ask = Callable[[str], str]
+WAIT_POLL = 3.0  # seconds between looks while waiting for a running step
+QUICK_EXIT = 5.0  # a session shorter than this, with nothing saved, didn't really start
 
 
 class Refused(RuntimeError):
@@ -74,42 +79,104 @@ def run(
     out: Callable[[str], None] = print,
     sh: Callable[..., subprocess.CompletedProcess] = subprocess.run,
     summarize=agents.ask,
+    poll: float = WAIT_POLL,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> int:
     with db.connect() as conn:
         tid = ops.task_id(conn, ref)
         state, name = conn.execute("SELECT state, name FROM tasks WHERE id = %s", (tid,)).fetchone()
+        name = name or tid
         if state in ops.NO_TELL:
-            raise Refused(f"{name or tid} is {state}: there is nothing to attach to")
-        if running := conn.execute(
-            "SELECT step FROM steps WHERE task_id = %s AND state = 'running' AND step <> 'linear' LIMIT 1", (tid,)
-        ).fetchone():
-            raise Refused(
-                f"{running[0]} is running: wait for it, or `cfl pause {name or tid}` (it finishes, then attach)"
-            )
-        target = _explore(conn, tid, ask, out) if explore else _step(conn, tid, step)
-        paused = state in ops.ACTIVE
-        if paused:
-            ops.pause(conn, tid)
+            raise Refused(f"{name} is {state}: there is nothing to attach to")
+    paused = False
+    with _resumed_on_any_exit(lambda: paused, tid, name, out):
+        with db.connect() as conn:
+            if running := _running(conn, tid):
+                if not _yes(ask(f"{running} is running. Wait for it to finish, then attach? [Y/n] ")):
+                    return 1
+                paused = _pause(conn, tid)  # before the wait: once the step ends, the next one doesn't start
+                out(f"Waiting for {running} to finish (Ctrl-C to stop waiting)...")
+                while _running(conn, tid):
+                    sleep(poll)
+            target = _explore(conn, tid, ask, out) if explore else _step(conn, tid, step)
+            paused = paused or _pause(conn, tid)
             db.event(conn, "attached", task_id=tid, step=target["step"])
-    try:
         before = session_files()
         head = _head(target["cwd"])
-        out(_banner(target, name or tid))
-        sh(target["argv"], cwd=target["cwd"], env=_env())
-        session = target.get("session_id") or new_session(before, target["cwd"])
+        out(_banner(target, name))
+        started = time.monotonic()
+        with _ctrl_c_goes_to_claude():
+            done = sh(target["argv"], cwd=target["cwd"], env=_env())
+        took = time.monotonic() - started
+        session = new_session(before, target["cwd"]) if "session_id" not in target else target["session_id"]
+        if session and "session_id" in target and not _session_saved(session):
+            session = None
+        code = getattr(done, "returncode", 0)
+        if took < QUICK_EXIT and not session:
+            out(
+                f"Claude ended after {took:.0f}s (exit code {code}) without a session, so there is nothing to hand"
+                f" back. Run it yourself to see why: cd {target['cwd']} && {' '.join(target['argv'][:4])}"
+            )
         with db.connect() as conn:
-            db.event(conn, "attach_ended", task_id=tid, step=target["step"], session=session, cwd=str(target["cwd"]))
+            db.event(
+                conn, "attach_ended", task_id=tid, step=target["step"], session=session, cwd=str(target["cwd"]), code=code
+            )
             if target["step"] == "develop":
                 _hand_back(conn, tid, target, head, ask, out)
             if session:
                 _notes(conn, tid, session, target["cwd"], ask, out, summarize)
+        if not paused and state == "paused":
+            out(f"{name} is still paused, as it was before you attached: `cfl resume {name}` continues it.")
+    return 0
+
+
+def _running(conn: psycopg.Connection, tid: str) -> str | None:
+    row = conn.execute(
+        "SELECT step FROM steps WHERE task_id = %s AND state = 'running' AND step <> 'linear' LIMIT 1", (tid,)
+    ).fetchone()
+    return row and row[0]
+
+
+def _pause(conn: psycopg.Connection, tid: str) -> bool:
+    """Pause the task if it's active; whether this did (and so resumes it after)."""
+    if conn.execute("SELECT state FROM tasks WHERE id = %s", (tid,)).fetchone()[0] in ops.ACTIVE:
+        ops.pause(conn, tid)
+        return True
+    return False
+
+
+@contextlib.contextmanager
+def _resumed_on_any_exit(paused: Callable[[], bool], tid: str, name: str, out):
+    """Resume the task this attach paused, however it ends: normally, Ctrl-C, or killed (SIGTERM, SIGHUP)."""
+
+    def stop(signum, _frame):
+        raise SystemExit(128 + signum)
+
+    previous = {sig: signal.signal(sig, stop) for sig in (signal.SIGTERM, signal.SIGHUP)}
+    try:
+        yield
     finally:
-        if paused:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+        if paused():
             with db.connect() as conn:
                 if conn.execute("SELECT state FROM tasks WHERE id = %s", (tid,)).fetchone()[0] == "paused":
                     ops.resume(conn, tid)
-                    out(f"{name or tid} goes on.")
-    return 0
+                    out(f"{name} goes on.")
+
+
+@contextlib.contextmanager
+def _ctrl_c_goes_to_claude():
+    """Ctrl-C belongs to the interactive Claude while it runs, as with any program a shell starts."""
+    previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+
+def _session_saved(session_id: str) -> bool:
+    return any(f.stem == session_id for f in session_files())
 
 
 # What to attach to ----------------------------------------------------------------------------------
