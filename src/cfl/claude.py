@@ -82,7 +82,7 @@ def ask(
         "stream-json",
         "--verbose",
     ]
-    if not keep_session:  # a kept one (plan, develop, review) is what `cfl attach` resumes
+    if not keep_session:  # a kept one (plan, develop, explore) is what `cfl attach` resumes
         argv.append("--no-session-persistence")
     if connector_tools:
         # no --strict-mcp-config and no --tools: either one hides the claude.ai connectors. The connector

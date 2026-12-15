@@ -312,7 +312,8 @@ cfl close <id> --reason <why>                            # a failed or paused ta
 - `cfl skip ID review` and `cfl unskip ID review`: change the steps, also while another step runs.
   Skipping review or checks keeps the PR a draft, and its body says so.
 - `cfl hold ID plan develop` and `cfl unhold ID`: checkpoints, as above. `cfl pause ID` stops it now.
-- Plan, develop and review keep their Claude session, so a later `cfl attach` can resume it.
+- Plan and develop keep their Claude session (explore will too), so a later `cfl attach` can resume it.
+  Review's sessions aren't kept.
 
 ## 8. Make it yours
 

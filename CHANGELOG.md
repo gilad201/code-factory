@@ -13,7 +13,7 @@ All notable changes to this project are documented here. The format follows
   about it. `cfl skip` / `cfl unskip` change the steps, even mid-run; skipping review or checks keeps the
   PR a draft that says so. `cfl hold ID STEP...` (or `cfl add --stop-after`) stops after those steps with
   a `checkpoint` decision: continue, skip steps, or a note. The same in the MCP (`tell`, `skip`,
-  `unskip`, `hold`, `unhold`). Plan, develop and review now keep their Claude sessions, for `cfl attach`.
+  `unskip`, `hold`, `unhold`). Plan and develop now keep their Claude sessions, for `cfl attach`; review's aren't kept.
 
 - Every task has a short name, like `split-rounding`: made from its text when it is added, then by
   classify. `cfl rename ID NAME` (and the MCP's `rename`) gives it your own, which classify keeps. Every
