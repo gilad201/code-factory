@@ -273,7 +273,13 @@ def steer_op(args: argparse.Namespace) -> int:
 
 
 def show_decisions(args: argparse.Namespace) -> int:
-    """`cfl decisions [ID]`: what waits for you; with an id, that one in full (a plan's text, the suggestion)."""
+    """`cfl decisions [ID [TEXT]]`: what waits for you; with an id, that one in full (what its step did, a plan's
+    text, the suggestion); with text too, the answer (as `cfl answer`)."""
+    if args.text:
+        if not args.decision_id:
+            print("cfl: give the decision's number before the answer: cfl decisions N TEXT", file=sys.stderr)
+            return 1
+        return answer_decision(argparse.Namespace(decision_id=args.decision_id, text=" ".join(args.text)))
     with db.connect() as conn:
         try:
             rows = [ops.decision(conn, args.decision_id)] if args.decision_id else ops.decisions(conn)["decisions"]
@@ -293,9 +299,14 @@ def show_decisions(args: argparse.Namespace) -> int:
         if args.decision_id:
             if d.get("answer") is not None:
                 print(f"    answered: {d['answer']} (by {d.get('answered_by')})")
-            plan = (d.get("step_output") or {}).get("markdown")
-            if plan:
-                print("\n" + plan + "\n")
+            output = d.get("step_output") or {}
+            if output.get("markdown"):
+                print("\n" + output["markdown"] + "\n")
+            elif output.get("summary"):
+                print(f"\n    {d.get('step')} did: {output['summary']}")
+                for note in output.get("developer_notes") or []:
+                    print(f"    your note {note['note']}: {'followed' if note['followed'] else 'not followed'}: {note['how']}")
+                print()
         print(f"    cfl answer {d['id']} TEXT   ·   http://{paths.DASHBOARD_HOST}:{paths.dashboard_port()}/decision/{d['id']}")
     return 0
 
@@ -648,6 +659,7 @@ def main(argv: list[str] | None = None) -> int:
         p.set_defaults(func=steer_op, op=op)
     p = sub.add_parser("decisions", help="what waits for your answer; with an id, that decision in full (a plan's text)")
     p.add_argument("decision_id", type=int, nargs="?")
+    p.add_argument("text", nargs="*", metavar="TEXT", help="answer it now, as cfl answer N TEXT")
     p.set_defaults(func=show_decisions)
     p = sub.add_parser("answer", help="answer a decision: approve, an option, or your own words (cfl decisions lists them)")
     p.add_argument("decision_id", type=int)
