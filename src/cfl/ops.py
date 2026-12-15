@@ -13,7 +13,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from cfl import agents, config, db, pipelines, projects, steer, store, workspace
-from cfl.pipeline import DEFAULT_PIPELINES, REDO_STEPS
+from cfl.pipeline import DEFAULT_PIPELINES, EXPLORE, REDO_STEPS
 from cfl.runner import Runner, inputs_log_dir, side_log
 
 ACTIVE = ("new", "ready", "running", "waiting")
@@ -134,9 +134,12 @@ def add_tasks(conn: psycopg.Connection, items: list[dict]) -> dict:
             "repos": repos,
             "skip": list(skip),
             "stop_after": stop_after,
+            "explore": bool(item.get("explore")),
             "linear": bool(item.get("linear", True)),
             "pipeline": list(pipelines.for_kind(kind, skip, only)) if kind else [],
         }
+        if fields["explore"] and fields["pipeline"] and EXPLORE not in fields["pipeline"]:
+            fields["pipeline"].insert(0, EXPLORE)
         task_id = store.add_task(conn, text.splitlines()[0][:120], source=source, body=text, **fields)
         added.append({
             "id": task_id,
@@ -1014,7 +1017,7 @@ def task_id(conn: psycopg.Connection, ref: str) -> str:
 
 # Steering a task (steer.py): notes, skipping steps, and holding it after steps. --------------------------
 
-NOTE_STEPS = ("plan", "develop", "review")  # the steps that read notes
+NOTE_STEPS = ("explore", "plan", "develop", "review")  # the steps that read notes
 NO_TELL = ("done", "stopped", "closed")
 
 
@@ -1112,6 +1115,8 @@ def unskip(conn: psycopg.Connection, ref: str, steps: list[str], who: str = CLI_
     pipeline, skipped = _route(conn, tid)
     kind = conn.execute("SELECT kind FROM tasks WHERE id = %s", (tid,)).fetchone()[0]
     order = list(pipelines.for_kind(kind)) if kind else []
+    if EXPLORE not in order:
+        order.insert(0, EXPLORE)  # optional, and always first
     for step in steps:
         known_step(step)
         if kind and step not in order:
@@ -1186,7 +1191,11 @@ def redo(conn: psycopg.Connection, ref: str, step: str, note: str | None = None,
         )
     after = conn.execute("SELECT coalesce(max(id), 0) FROM steps WHERE task_id = %s", (tid,)).fetchone()[0]
     marks = [[step, after]]
-    if step == "plan" and "develop" in pipeline:
+    ran = {s for (s,) in conn.execute("SELECT DISTINCT step FROM steps WHERE task_id = %s", (tid,)).fetchall()}
+    replan = step == "plan" or (step == EXPLORE and "plan" in ran and "plan" in pipeline)
+    if step == EXPLORE and replan:
+        marks.append(["plan", after])  # new findings, a new plan (approved again), then a develop round
+    if replan and "develop" in pipeline and "develop" in ran:
         marks.append(["develop", after])  # the new plan gets a new develop round, and so the rest
     if step in ("review", "checks") and conn.execute(
         "SELECT 1 FROM steps WHERE task_id = %s AND step = 'ready'", (tid,)
@@ -1199,7 +1208,7 @@ def redo(conn: psycopg.Connection, ref: str, step: str, note: str | None = None,
     if state != "paused":
         store.set_state(conn, tid, "ready", f"redo {step}")
     db.event(conn, "step_redone", task_id=tid, step=step, after=after, by=who, note=bool(note))
-    then = {"plan": "a new plan to approve, then a new develop round", "develop": "a new develop round, then review, checks and the PR"}
+    then = {"explore": "new findings at a checkpoint, then a new plan if one was made", "plan": "a new plan to approve, then a new develop round", "develop": "a new develop round, then review, checks and the PR"}
     return {"task_id": tid, "redo": step, "next": then.get(step, f"{step} runs again on the same code"), "state": state}
 
 

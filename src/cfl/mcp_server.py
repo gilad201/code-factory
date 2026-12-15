@@ -6,7 +6,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from cfl import db, ops
+from cfl import attach, db, ops
 
 INSTRUCTIONS = """\
 The developer's local code factory. Operate it as the use-code-factory skill says (code-factory
@@ -36,7 +36,7 @@ def build() -> MCPServer:
     @server.tool()
     def add_tasks(items: list[dict[str, Any]]) -> dict[str, Any]:
         """Add one or many tasks. Each item: {text (a sentence, a Linear id/URL, a GitHub PR URL, or an
-        alert's Slack link), kind? (pr-review only with a PR URL as the text), repos? (owner/name), project? (an id: which project it is for; classify picks one otherwise), skip? / only? (step names), stop_after? (step names: a checkpoint after each, as hold()),
+        alert's Slack link), kind? (pr-review only with a PR URL as the text), repos? (owner/name), project? (an id: which project it is for; classify picks one otherwise), skip? / only? (step names), stop_after? (step names: a checkpoint after each, as hold()), explore? (true: a read-only explore step first, then a checkpoint),
         linear? (false: no Linear issue or sync for this task)}. A Linear id/URL becomes a task with the
         ticket's text. A GitHub PR URL is the work only when it is the whole text, the text asks to
         review it ('review <url>'), or it says follow-up to / build on <url>; anywhere else it is a
@@ -162,6 +162,13 @@ def build() -> MCPServer:
     def unhold(task_id: str, steps: list[str] | None = None) -> dict[str, Any]:
         """Stop holding the task after these steps, or after any."""
         return call(ops.unhold, task_id, steps, ops.CLI_USER)
+
+    @server.tool()
+    def ask(task_id: str, question: str, step: str | None = None) -> dict[str, Any]:
+        """Ask a task a question for the developer: its latest saved Claude session (explore, plan or develop,
+        or `step`'s) answers as a read-only copy, so the task and the factory's session stay as they were.
+        Takes as long as a short Claude run. Nothing is passed on to the task: tell() what should be."""
+        return call_task(attach.ask_task, task_id, question, step)
 
     @server.tool()
     def redo(task_id: str, step: str, note: str | None = None) -> dict[str, Any]:

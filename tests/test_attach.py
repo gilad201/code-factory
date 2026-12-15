@@ -165,7 +165,7 @@ def test_attach_refuses_while_a_step_runs_and_without_a_session(conn, task):
     assert attach.run(task_id, ask=no, sh=Terminal(conn, task_id)) == 1
     assert asked == ["review is running. Wait for it to finish, then attach? [Y/n] "]
     other = store.add_task(conn, "y")
-    with pytest.raises(attach.Refused, match="no saved plan or develop session"):
+    with pytest.raises(attach.Refused, match="no saved explore, plan or develop session"):
         attach.run(other, sh=Terminal(conn, other))
     store.set_state(conn, other, "done")
     with pytest.raises(attach.Refused, match="is done"):

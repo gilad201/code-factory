@@ -11,7 +11,19 @@ operator to make on the PR. Other `.claude/` files go through develop's stage an
 
 import json
 
-from cfl import agents, claims, config, develop, factory_md, instructions, paths, projects, steer, workspace
+from cfl import (
+    agents,
+    claims,
+    config,
+    develop,
+    explore,
+    factory_md,
+    instructions,
+    paths,
+    projects,
+    steer,
+    workspace,
+)
 from cfl.step_types import Context, Result
 
 TOOLS = ("Read", "Grep", "Glob")
@@ -181,6 +193,12 @@ def _prompt(
         + f" Each folder was fetched and moved just before this run: {read}.",
         f"<task>\n{json.dumps({'title': title, 'text': body})}\n</task>",
     ]
+    if (found := explore.for_plan(ctx.conn, ctx.task_id)) is not None:
+        parts.append(
+            "An explore run read the code before you, and the developer has seen what it found. Build on it,"
+            " check what you rely on, and where the developer's notes differ from it, the notes win:\n"
+            f"<explore>\n{json.dumps(found)}\n</explore>"
+        )
     if ctx.round > 1:
         previous, edit = ctx.conn.execute(
             "SELECT s.output, d.answer FROM steps s JOIN decisions d ON d.step_id = s.id AND d.kind = 'plan_approval'"

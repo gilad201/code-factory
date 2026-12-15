@@ -209,7 +209,7 @@ def test_redo_marks_the_step_closes_what_it_replaces_and_keeps_the_note(conn):
     question = store.ask(conn, task_id, "question", step, None)
     with pytest.raises(ops.Refused, match=f"decision {question} \\(question\\) is open"):
         ops.redo(conn, task_id, "develop")
-    for bad, why in (("pr", "redo plan"), ("learn", "redo plan")):
+    for bad, why in (("pr", "redo explore"), ("learn", "redo explore")):
         with pytest.raises(ops.Refused, match=why):
             ops.redo(conn, task_id, bad)
 

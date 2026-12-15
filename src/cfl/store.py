@@ -407,6 +407,12 @@ def ask(conn: psycopg.Connection, task_id: str, kind: str, step_id: int, unit_id
         question, would_have = _pr_human_review_question(conn, step_id)
     if kind == "claude_edits":
         question, would_have = _claude_edits_question(conn, step_id)
+    if kind == "checkpoint" and conn.execute("SELECT step FROM steps WHERE id = %s", (step_id,)).fetchone()[0] == "explore":
+        name = conn.execute("SELECT coalesce(name, id) FROM tasks WHERE id = %s", (task_id,)).fetchone()[0]
+        question = (
+            f"Explore is done (cfl decisions shows what it found). Talk it through first with"
+            f" `cfl attach {name} explore` or `cfl ask {name} QUESTION`, then go on to plan?"
+        )
     row = conn.execute(
         "INSERT INTO decisions (task_id, unit_id, step_id, kind, question, options, would_have)"
         " VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (kind, step_id) DO NOTHING RETURNING id",

@@ -80,8 +80,9 @@ REWORK_STEPS = frozenset({"develop", "checks"})
 MAX_ROUNDS = 2  # the default for limits.cycles
 AFTER_GATES = {"plan": "plan_approval", "ready": "pr_human_review"}
 BEFORE_GATES = {"post": "post_review"}
-REDO_STEPS = ("plan", "develop", "review", "checks")  # what cfl redo runs again
-NEW_ROUND = frozenset({"plan", "develop"})  # a redo of these is their next round; review and checks rerun theirs
+EXPLORE = "explore"  # optional, before plan (cfl add --explore): a checkpoint always follows it
+REDO_STEPS = ("explore", "plan", "develop", "review", "checks")  # what cfl redo runs again
+NEW_ROUND = frozenset({"explore", "plan", "develop"})  # a redo of these is their next round; review and checks rerun theirs
 CHECKPOINT = "checkpoint"  # cfl hold's stop after a step: before that step's own gate, if it has one
 
 
@@ -467,7 +468,7 @@ def _settle(snap: Snapshot, step: str, unit_id: int | None, rnd: int) -> Action 
         if _retried(snap, run.id):
             return Start(step, unit_id, rnd)
         return Fail(f"{step} {run.state}: {run.error or 'no error recorded'}")
-    if step in snap.task.stop_after and _decision(snap, CHECKPOINT, run.id) is None:
+    if (step in snap.task.stop_after or step == EXPLORE) and _decision(snap, CHECKPOINT, run.id) is None:
         return Decide(CHECKPOINT, run.id, run.unit_id)  # any answer goes on: ops.answer applies a skip or a note
     if step in AFTER_GATES:
         return _after_gate(snap, step, run)

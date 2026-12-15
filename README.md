@@ -101,12 +101,12 @@ The dashboard is at http://127.0.0.1:7600.
 | Try it | `cfl try` (asks) · `cfl try --yes` (the demo repo) · `cfl try --repo R --task TEXT` |
 | Start / stop / restart | `cfl up` · `cfl down` · `cfl restart` (waits for running steps, then down and up) |
 | Check the machine, a repo | `cfl doctor` · `cfl doctor --repo PATH` |
-| Tasks (ID: the id or the short name) | `cfl add "text" [--project ID] [--pipeline plan,develop]` · `cfl status [-s open]` · `cfl status ID` · `cfl rename ID NAME` · `cfl tell ID TEXT` · `cfl skip ID STEP…` · `cfl unskip ID STEP…` · `cfl hold ID STEP…` · `cfl unhold ID` · `cfl redo ID STEP [--note T]` · `cfl add-step ID STEP [--after S]` · `cfl attach ID [plan|develop] [--explore]` · `cfl decisions [N]` · `cfl answer N TEXT` · `cfl retry ID` · `cfl accept ID --reason TEXT` · `cfl pause ID` · `cfl resume ID` · `cfl stop ID` · `cfl close ID --reason TEXT` |
+| Tasks (ID: the id or the short name) | `cfl add "text" [--project ID] [--pipeline plan,develop] [--explore]` · `cfl status [-s open]` · `cfl status ID` · `cfl rename ID NAME` · `cfl tell ID TEXT` · `cfl skip ID STEP…` · `cfl unskip ID STEP…` · `cfl hold ID STEP…` · `cfl unhold ID` · `cfl redo ID STEP [--note T]` · `cfl add-step ID STEP [--after S]` · `cfl attach ID [explore|plan|develop] [--explore]` · `cfl ask ID QUESTION` · `cfl decisions [N]` · `cfl answer N TEXT` · `cfl retry ID` · `cfl accept ID --reason TEXT` · `cfl pause ID` · `cfl resume ID` · `cfl stop ID` · `cfl close ID --reason TEXT` |
 | Work that comes to you | `cfl claim` · `cfl claim github [LABELS]` · `cfl claim linear [LABELS]` · `cfl claim slack CHANNEL [--kinds bug,task]` |
 | Teach it | `cfl learn knowledge REPO` · `cfl learn tasks [--repo R]` |
 | Settings | `cfl config` · `cfl config --init` (`~/.code-factory/config.toml`) |
 | Your own FACTORY.md for a repo | `cfl override [on\|off\|status] [REPO]` |
-| The MCP | `cfl mcp` (tools: `add_tasks`, `status`, `task`, `decisions`, `answer`, `set_pipeline`, `pause`, `resume`, `retry`, `accept_checks`, `close`, `stop`, `rename`, `tell`, `skip`, `unskip`, `hold`, `unhold`, `redo`, `add_step`, `watch`, `costs`, `config`, `set_config`, `claims`, `run_claim`) |
+| The MCP | `cfl mcp` (tools: `add_tasks`, `status`, `task`, `decisions`, `answer`, `set_pipeline`, `pause`, `resume`, `retry`, `accept_checks`, `close`, `stop`, `rename`, `tell`, `skip`, `unskip`, `hold`, `unhold`, `redo`, `add_step`, `ask`, `watch`, `costs`, `config`, `set_config`, `claims`, `run_claim`) |
 
 Environment: `CFL_HOME` (default `~/.code-factory`), `CFL_PG_PORT` (7601), `CFL_DSN`,
 `CFL_DASHBOARD_PORT` (7600), `CFL_REPOS_ROOT` (overrides `repos.root`), `CFL_DEVELOPER` (your tag).

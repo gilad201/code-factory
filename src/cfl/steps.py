@@ -5,6 +5,7 @@ from cfl import (
     classify,
     command_step,
     develop,
+    explore,
     learn,
     linear,
     pipelines,
@@ -21,6 +22,7 @@ __all__ = ["HANDLERS", "Context", "Handler", "Result", "handler"]
 
 HANDLERS: dict[str, Handler] = {
     "classify": classify.run,
+    "explore": explore.run,
     "plan": plan.run,
     "develop": develop.run,
     "checks": checks.run,
