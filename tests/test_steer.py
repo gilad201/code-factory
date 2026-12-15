@@ -82,12 +82,16 @@ def test_notes_go_into_the_prompt_once_and_new_ones_arrive_live(conn, pg_dsn, mo
     assert first["delivery"] == "the next plan, develop or review run reads it"
     step_id = conn.execute("INSERT INTO steps (task_id, step, model) VALUES (%s, 'develop', 'sonnet') RETURNING id", (task_id,)).fetchone()[0]
     ctx = steps.Context(conn, task_id, None, step_id, 1, None)
-    prompt, schema, inbox = steer.wire(ctx, "do it", {"type": "object", "properties": {"summary": {}}})
+    prompt, schema, inbox, system = steer.wire(ctx, "do it", {"type": "object", "properties": {"summary": {}}}, "rules")
     assert "keep the public API" in prompt and "developer_notes" in schema["properties"]
     assert inbox() == [], "the note in the prompt isn't sent again"
     assert "gets it now" in ops.tell(conn, "fix-split", "and add a test for 3 people")["delivery"]
     live = inbox()
     assert len(live) == 1 and live[0].endswith("and add a test for 3 people") and "FACTORY.md" in live[0]
+    token = live[0].removeprefix("[developer note ").split("]")[0]
+    assert len(token) == 12 and system.startswith("rules\n\n") and f"`[developer note {token}]`" in system
+    assert token not in prompt, "only the system prompt and the live notes carry the token"
+    assert steer.wire(ctx, "again", {"type": "object", "properties": {}})[3] != system, "a new token each run"
     assert conn.execute("SELECT step_id, live FROM notes ORDER BY id").fetchall() == [(step_id, False), (step_id, True)]
     assert [n["text"] for n in ops.task(conn, task_id)["notes"]] == ["keep the public API", "and add a test for 3 people"]
 

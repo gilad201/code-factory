@@ -96,7 +96,7 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
     spec = _spec(repo_dir)
     text, sources = instructions.resolve("review", {_repo(ctx): repo_dir})
     previous = _previous(ctx)
-    prompt, wired, notes = steer.wire(ctx, _prompt(about, base, head, spec, previous), SCHEMA)
+    prompt, wired, notes, text = steer.wire(ctx, _prompt(about, base, head, spec, previous), SCHEMA, text)
     answer = ask(
         prompt,
         model=config.model_for(ctx.conn, ctx.task_id, "review"),

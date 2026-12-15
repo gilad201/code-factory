@@ -91,10 +91,11 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
     root, read_at = workspace.prepare_readonly(ctx.task_id, readable, log)
     dirs = {repo: root / repo.split("/", 1)[1] for repo in readable}
     text, sources = instructions.resolve("plan", {r: dirs[r] for r in repos})
-    prompt, wired, notes = steer.wire(
+    prompt, wired, notes, text = steer.wire(
         ctx,
         _prompt(ctx, title, body, kind, repos, readable, read_at),
         schema(sorted(set(_project_repos(ctx)) | set(readable))),
+        text,
     )
     answer = ask(
         prompt,
