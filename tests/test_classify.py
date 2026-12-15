@@ -132,3 +132,14 @@ def test_the_prompt_describes_each_repo_in_its_own_words(root):
     )
     (root / "backend/CLAUDE.md").write_text("# CLAUDE.md\nComment rules.\n")
     assert classify._summary(root / "backend") == "Turborepo monorepo for the new Acme app. Comment rules."
+
+
+def test_classify_names_the_task_unless_a_person_already_did(conn, root):
+    task_id = store.add_task(conn, "the KPI resolver crashes on cost")
+    assert conn.execute("SELECT name FROM tasks WHERE id = %s", (task_id,)).fetchone() == ("kpi-resolver-crashes-cost",)
+    ask, _ = model_says(kind="bug", repos=["acme/actions"], needs_plan=False, reason="r", name="KPI cost crash!")
+    assert run(conn, task_id, ask, root).output["name"] == "kpi-cost-crash", "made valid, whatever the model says"
+    other = store.add_task(conn, "the KPI resolver crashes on cost")
+    ops.rename(conn, other, "my-name")
+    ask, _ = model_says(kind="bug", repos=["acme/actions"], needs_plan=False, reason="r", name="kpi-cost-crash")
+    assert run(conn, other, ask, root).output["name"] == "my-name"

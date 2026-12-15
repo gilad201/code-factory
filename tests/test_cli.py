@@ -230,7 +230,7 @@ def test_status_with_an_id_shows_that_task(state, capsys):
     )
     assert cli.main(["status", task_id]) == 0
     out = capsys.readouterr().out
-    assert out.startswith(f"{task_id}  new  fix the split")
+    assert out.startswith(f"{task_id}  fix-split  new  fix the split")
     assert "project: acme" in out and "develop    finished  sonnet" in out and "waiting for you: cents or not?" in out
     assert f"/task/{task_id}" in out
     assert cli.main(["status", "t-nope"]) == 1 and "no task t-nope" in capsys.readouterr().err
@@ -257,7 +257,16 @@ def test_status_shows_where_each_task_is_in_its_pipeline(state, capsys):
         state.execute("INSERT INTO steps (task_id, step, state) VALUES (%s, %s, %s)", (task_id, step, done))
     fresh = store.add_task(state, "not classified yet")
     out = shown(capsys)
-    assert f"{task_id}  new      2/5 plan" in out, "the Linear sync beside the pipeline isn't its step"
-    assert next(line for line in out.splitlines() if line.startswith(fresh)).split()[2] == "not"
+    assert f"{task_id}  fix-split           new      2/5 plan" in out, "the Linear sync isn't its step"
+    assert next(line for line in out.splitlines() if line.startswith(fresh)).split()[2:4] == ["new", "not"]
     assert cli.main(["status", task_id]) == 0
     assert "step 2/5 plan:  classify → [plan] → develop → review → pr" in capsys.readouterr().out
+
+
+@pytest.mark.pg
+def test_a_task_name_works_as_its_id_and_rename_sets_it(state, capsys):
+    task_id = store.add_task(state, "fix the split")
+    assert cli.main(["pause", "fix-split"]) == 0 and capsys.readouterr().out.startswith(f"{task_id} paused")
+    assert cli.main(["rename", task_id, "rounding"]) == 0 and f"{task_id}  rounding" in capsys.readouterr().out
+    assert cli.main(["status", "rounding"]) == 0 and "rounding  paused" in capsys.readouterr().out
+    assert cli.main(["resume", "fix-split"]) == 1 and "no task fix-split" in capsys.readouterr().err

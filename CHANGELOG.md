@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Every task has a short name, like `split-rounding`: made from its text when it is added, then by
+  classify. `cfl rename ID NAME` (and the MCP's `rename`) gives it your own, which classify keeps. Every
+  command and MCP tool that takes a task takes its name too, and status, the dashboard and notifications
+  show it. `cfl up` names the tasks from before names from their titles.
 - Where a task is in its pipeline, as `step 2/10 · plan`: in `cfl status`, `cfl status ID` (the pipeline
   with the current step marked), the MCP's status, and the dashboard's lists, Running now and task page.
 

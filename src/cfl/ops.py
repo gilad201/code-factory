@@ -53,7 +53,7 @@ AT_STEP = (
     " ORDER BY s.state = 'running' DESC, s.id DESC LIMIT 1)"
 )
 TASK_COLUMNS = (
-    f"t.id, t.title, t.state, t.reason, t.kind, t.repos, t.pipeline, {AT_STEP} AS at_step, t.created_at, t.updated_at,"
+    f"t.id, t.name, t.title, t.state, t.reason, t.kind, t.repos, t.pipeline, {AT_STEP} AS at_step, t.created_at, t.updated_at,"
     " t.linear_issue_id, t.linear_issue_url, t.project,"
     " extract(epoch FROM now() - t.created_at)::int AS age_seconds,"
     " (SELECT step FROM steps s WHERE s.task_id = t.id AND s.state = 'running' AND s.step <> 'linear'"
@@ -136,6 +136,7 @@ def add_tasks(conn: psycopg.Connection, items: list[dict]) -> dict:
         task_id = store.add_task(conn, text.splitlines()[0][:120], source=source, body=text, **fields)
         added.append({
             "id": task_id,
+            "name": conn.execute("SELECT name FROM tasks WHERE id = %s", (task_id,)).fetchone()[0],
             "source": source,
             "kind": kind,
             "repos": repos,
@@ -315,7 +316,7 @@ def running(conn: psycopg.Connection, busy: dict | None = None, log_lines: int =
     children (`busy`, restart.read_report: explain and notify by decision id, the claim sync). Only reads."""
     cur = conn.cursor(row_factory=dict_row)
     steps = cur.execute(
-        "SELECT s.id, s.task_id, t.title, t.pipeline, s.step, s.round, u.repo, s.model, s.started_at,"
+        "SELECT s.id, s.task_id, t.name, t.title, t.pipeline, s.step, s.round, u.repo, s.model, s.started_at,"
         " extract(epoch FROM now() - s.started_at)::int AS elapsed_seconds, s.log_path"
         " FROM steps s JOIN tasks t ON t.id = s.task_id LEFT JOIN units u ON u.id = s.unit_id"
         " WHERE s.state = 'running' ORDER BY s.started_at, s.id"
@@ -365,7 +366,7 @@ def running(conn: psycopg.Connection, busy: dict | None = None, log_lines: int =
 
 
 DECISION_COLUMNS = (
-    "d.id, d.created_at, d.task_id, t.title, d.kind, d.question, d.options, d.default_answer,"
+    "d.id, d.created_at, d.task_id, t.name, t.title, d.kind, d.question, d.options, d.default_answer,"
     f" s.step, s.round, s.output AS step_output, d.explanation, {EXPLANATION_STATE},"
     # develop's reply in the review's round: what review._previous passes on, the author's side of a dispute
     " CASE WHEN d.kind = 'review_dispute' THEN (SELECT o.output->>'summary' FROM steps o"
@@ -988,6 +989,27 @@ def run_claim_now(conn: psycopg.Connection, key: str, lookback_minutes: int | No
         "lookback_minutes": lookback_minutes,
         "factory_paused": bool(config.get("paused", conn)),
     }
+
+
+def task_id(conn: psycopg.Connection, ref: str) -> str:
+    """The id of the task `ref` names: its id or its short name."""
+    ref = str(ref).strip()
+    row = conn.execute("SELECT id FROM tasks WHERE id = %s OR name = %s ORDER BY id = %s DESC LIMIT 1", (ref, ref, ref))
+    found = row.fetchone()
+    if found is None:
+        raise Refused(f"no task {ref}: give its id (t-...) or its name (cfl status lists both)")
+    return found[0]
+
+
+def rename(conn: psycopg.Connection, ref: str, name: str) -> dict:
+    """Give a task the developer's own short name; classify never changes it after that."""
+    tid = task_id(conn, ref)
+    wanted = str(name).strip().lower()
+    if not store.NAME.fullmatch(wanted) or len(wanted) > store.NAME_MAX or store.TASK_ID.fullmatch(wanted):
+        raise Refused(f"name {name!r}: expected 1-5 lowercase words joined by hyphens, like split-rounding")
+    if conn.execute("SELECT 1 FROM tasks WHERE name = %s AND id <> %s", (wanted, tid)).fetchone():
+        raise Refused(f"name {wanted!r}: another task has it")
+    return {"id": tid, "name": store.set_name(conn, tid, wanted, given=True)}
 
 
 def _source(text: str) -> tuple[str, str | None, str | None, list[str]]:
