@@ -47,8 +47,13 @@ MODEL_RUNS = (
     " (data->>'tokens_in')::bigint, (data->>'tokens_out')::bigint, at"
     " FROM events WHERE kind = 'inputs_synced' AND data ? 'cost_usd')"
 )
+# The step a task is at: its running step, else the one it ran last (beside-the-pipeline runs left out).
+AT_STEP = (
+    "(SELECT s.step FROM steps s WHERE s.task_id = t.id AND s.step NOT IN ('linear', 'recheck')"
+    " ORDER BY s.state = 'running' DESC, s.id DESC LIMIT 1)"
+)
 TASK_COLUMNS = (
-    "t.id, t.title, t.state, t.reason, t.kind, t.repos, t.created_at, t.updated_at,"
+    f"t.id, t.title, t.state, t.reason, t.kind, t.repos, t.pipeline, {AT_STEP} AS at_step, t.created_at, t.updated_at,"
     " t.linear_issue_id, t.linear_issue_url, t.project,"
     " extract(epoch FROM now() - t.created_at)::int AS age_seconds,"
     " (SELECT step FROM steps s WHERE s.task_id = t.id AND s.state = 'running' AND s.step <> 'linear'"
@@ -163,6 +168,23 @@ def expand_states(names: Iterable[str]) -> list[str]:
     return list(dict.fromkeys(wanted))
 
 
+def position(pipeline, step) -> str:
+    """Where a task is in its pipeline, as `2/10 plan`: the step's place among classify and the task's steps.
+    `1/? classify` before classify chose the steps, the bare name for a step outside them, "" before any step."""
+    if not step:
+        return ""
+    steps = ["classify", *(s for s in pipeline or () if s != "classify")]
+    if step not in steps:
+        return str(step)
+    return f"{steps.index(step) + 1}/{len(steps) if pipeline else '?'} {step}"
+
+
+def _positioned(row: dict) -> dict:
+    row = _jsonable(row)
+    row["position"] = position(row.get("pipeline"), row.get("running_step") or row.get("at_step"))
+    return row
+
+
 def status(conn: psycopg.Connection, states: list[str] | None = None) -> dict:
     cur = conn.cursor(row_factory=dict_row)
     wanted = expand_states(states) if states else None
@@ -180,7 +202,7 @@ def status(conn: psycopg.Connection, states: list[str] | None = None) -> dict:
         ).fetchall()
     by_state: dict[str, list] = {}
     for t in tasks:
-        by_state.setdefault(t["state"], []).append(_jsonable(t))
+        by_state.setdefault(t["state"], []).append(_positioned(t))
     cost = conn.execute(
         f"SELECT coalesce(sum(s.cost_usd), 0)::float FROM {MODEL_RUNS} s WHERE s.started_at > date_trunc('day', now())"
     ).fetchone()[0]
@@ -227,8 +249,10 @@ def task(conn: psycopg.Connection, task_id: str, log_lines: int = 20, step_log_l
     log = conn.execute(
         "SELECT log_path FROM steps WHERE task_id = %s AND step <> 'linear' ORDER BY id DESC LIMIT 1", (task_id,)
     ).fetchone()
+    at = next((r["step"] for r in runs if r["state"] == "running" and r["step"] not in ("linear", "recheck")), None)
+    at = at or next((r["step"] for r in reversed(runs) if r["step"] not in ("linear", "recheck")), None)
     return {
-        "task": _jsonable(row),
+        "task": _jsonable(row) | {"position": position(row.get("pipeline"), at)},
         "units": [_jsonable(u) for u in units],
         "steps": [_jsonable(r) for r in runs],
         "decisions": [_jsonable(d) for d in decisions],
@@ -266,7 +290,7 @@ def tasks(
     ).fetchall())
     counts = {s: by_state.get(s, 0) for s in among}
     return {
-        "tasks": [_jsonable(t) for t in rows],
+        "tasks": [_positioned(t) for t in rows],
         "state": state,
         "page": page,
         "per_page": per_page,
@@ -291,13 +315,14 @@ def running(conn: psycopg.Connection, busy: dict | None = None, log_lines: int =
     children (`busy`, restart.read_report: explain and notify by decision id, the claim sync). Only reads."""
     cur = conn.cursor(row_factory=dict_row)
     steps = cur.execute(
-        "SELECT s.id, s.task_id, t.title, s.step, s.round, u.repo, s.model, s.started_at,"
+        "SELECT s.id, s.task_id, t.title, t.pipeline, s.step, s.round, u.repo, s.model, s.started_at,"
         " extract(epoch FROM now() - s.started_at)::int AS elapsed_seconds, s.log_path"
         " FROM steps s JOIN tasks t ON t.id = s.task_id LEFT JOIN units u ON u.id = s.unit_id"
         " WHERE s.state = 'running' ORDER BY s.started_at, s.id"
     ).fetchall()
     for s in steps:
         s["log_tail"] = _tail(s.pop("log_path"), log_lines)
+        s["position"] = position(s.pop("pipeline"), s["step"])
     side = []
     for kind in ("explain", "notify"):
         ids = (busy or {}).get(kind) or []

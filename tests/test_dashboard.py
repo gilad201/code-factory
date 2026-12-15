@@ -1628,3 +1628,15 @@ def test_a_tasks_project_is_on_its_page():
     detail = {"task": {"id": "t-1", "title": "x", "state": "done", "project": "demo<b>", "repos": []}, "units": [], "steps": [], "decisions": [], "cost_usd": 0}
     html = dashboard.render_task(detail)
     assert "Project" in html and "demo&lt;b&gt;" in html
+
+
+def test_a_tasks_place_in_its_pipeline_shows_on_the_lists_and_its_page():
+    task = {"id": "t-9", "title": "fix", "state": "waiting", "reason": "decision: plan_approval", "position": "2/10 plan"}
+    assert "step 2/10 · plan" in dashboard.up_next([task], factory_paused=False)
+    listing = {
+        "tasks": [task], "state": None, "page": 1, "per_page": 50, "total": 1, "counts": {"waiting": 1}, "among": ["waiting"],
+    }  # fmt: skip
+    assert "step 2/10 · plan" in dashboard.all_tasks(listing)
+    strip = dashboard.pipeline_strip(task | {"pipeline": ["plan"]}, [{"step": "classify", "state": "finished"}])
+    assert strip.startswith('<p class="muted">step 2/10 · plan</p>')
+    assert dashboard.fmt_position("recheck") == "recheck" and dashboard.fmt_position("") == ""

@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Where a task is in its pipeline, as `step 2/10 · plan`: in `cfl status`, `cfl status ID` (the pipeline
+  with the current step marked), the MCP's status, and the dashboard's lists, Running now and task page.
+
 ## [0.1.1] - 2026-12-15
 
 ### Added

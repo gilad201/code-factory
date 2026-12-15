@@ -247,3 +247,17 @@ def test_a_task_from_before_projects_shows_its_repos_project(state, capsys, tmp_
     store.add_task(state, "no repos yet")
     out = shown(capsys)
     assert "[b] old one" in out and "[-] no repos yet" in out
+
+
+@pytest.mark.pg
+def test_status_shows_where_each_task_is_in_its_pipeline(state, capsys):
+    task_id = store.add_task(state, "fix the split", repos=["acme/api"])
+    state.execute("UPDATE tasks SET pipeline = %s WHERE id = %s", (["plan", "develop", "review", "pr"], task_id))
+    for step, done in (("classify", "finished"), ("plan", "finished"), ("linear", "running")):
+        state.execute("INSERT INTO steps (task_id, step, state) VALUES (%s, %s, %s)", (task_id, step, done))
+    fresh = store.add_task(state, "not classified yet")
+    out = shown(capsys)
+    assert f"{task_id}  new      2/5 plan" in out, "the Linear sync beside the pipeline isn't its step"
+    assert next(line for line in out.splitlines() if line.startswith(fresh)).split()[2] == "not"
+    assert cli.main(["status", task_id]) == 0
+    assert "step 2/5 plan:  classify → [plan] → develop → review → pr" in capsys.readouterr().out
