@@ -285,6 +285,20 @@ def test_decisions_are_listed_shown_and_answered_in_the_terminal(state, capsys):
     listed = capsys.readouterr().out
     assert f"{decision}  fix-split  plan_approval: Approve this plan?" in listed and f"cfl answer {decision} TEXT" in listed
     assert cli.main(["decisions", str(decision)]) == 0 and "**Round the cents**" in capsys.readouterr().out
-    assert cli.main(["answer", str(decision), "approve"]) == 0 and "answered" in capsys.readouterr().out
+    assert cli.main(["decisions", str(decision), "approve"]) == 0 and "answered" in capsys.readouterr().out
     assert cli.main(["answer", str(decision), "approve"]) == 1 and "already answered" in capsys.readouterr().err
     assert cli.main(["decisions"]) == 0 and "nothing waits for you" in capsys.readouterr().out
+
+
+@pytest.mark.pg
+def test_a_checkpoint_shows_what_its_step_did_and_what_it_did_with_your_notes(state, capsys):
+    task_id = store.add_task(state, "add a json flag")
+    output = '{"summary": "added --json", "developer_notes": [{"note": 1, "followed": true, "how": "allow_nan=False"}]}'
+    step = state.execute(
+        "INSERT INTO steps (task_id, step, state, output) VALUES (%s, 'develop', 'finished', %s) RETURNING id",
+        (task_id, output),
+    ).fetchone()[0]
+    decision = store.ask(state, task_id, "checkpoint", step, None)
+    assert cli.main(["decisions", str(decision)]) == 0
+    shown = capsys.readouterr().out
+    assert "develop did: added --json" in shown and "your note 1: followed: allow_nan=False" in shown
