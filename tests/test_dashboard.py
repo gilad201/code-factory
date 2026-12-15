@@ -1651,3 +1651,47 @@ def test_a_task_page_lists_your_notes_and_takes_a_new_one():
     assert 'action="/task/t-1/tell"' in html and 'name="csrf" value="tok"' in html
     assert dashboard.task_action("/task/t-1/tell") == ("t-1", "tell")
     assert 'action="/task/t-1/tell"' not in dashboard.render_task(detail), "no form without the token"
+
+
+def test_a_task_page_steers_it_shows_what_explore_found_and_your_questions():
+    detail = hostile_task()
+    detail["steps"] = [{"id": 1, "step": "plan", "state": "finished"}, {"id": 2, "step": "develop", "state": "finished"}]
+    detail["explore_found"] = f"**{XSS}**"
+    detail["asks"] = [{"question": XSS, "answer": ATTR, "step": "develop", "cost_usd": 0.2}]
+    html = dashboard.render_task(detail, csrf="tok")
+    assert XSS not in html and ATTR not in html
+    assert "What explore found" in html and "Your questions" in html
+    assert 'action="/task/t-1/redo"' in html and '<option value="develop">' in html
+    assert '<option value="review">' not in html.split('action="/task/t-1/redo"')[1].split("</form>")[0], "never ran"
+    assert 'action="/task/t-1/ask"' in html and 'action="/task/t-1/add-step"' in html
+    assert dashboard.task_action("/task/t-1/add-step") == ("t-1", "add-step")
+    assert "Steer it" not in dashboard.render_task(detail), "no forms without the token"
+
+
+def test_a_checkpoint_shows_what_its_step_did_and_what_it_did_with_your_notes():
+    shown = dashboard.produced({
+        "kind": "checkpoint",
+        "step_output": {"summary": XSS, "developer_notes": [{"note": 1, "followed": True, "how": "added it"}]},
+    })
+    assert XSS not in shown and "note 1: followed: added it" in shown
+    assert "**Where**" in dashboard.produced({"kind": "checkpoint", "step_output": {"markdown": "**Where**"}})
+
+
+@pytest.mark.pg
+def test_the_steer_forms_redo_add_a_step_and_ask(conn, server, monkeypatch):
+    task_id = store.add_task(conn, "fix it", kind="bug", pipeline=["plan", "develop"])
+    store.set_state(conn, task_id, "waiting")
+    conn.execute("INSERT INTO steps (task_id, step, state) VALUES (%s, 'develop', 'finished')", (task_id,))
+    token = csrf_of(server, f"/task/{task_id}")
+    response, _ = post(server, f"/task/{task_id}/redo", {"csrf": token, "step": "develop", "answer": "smaller"})
+    assert response.status == 303
+    assert conn.execute("SELECT redo FROM tasks WHERE id = %s", (task_id,)).fetchone()[0][0][0] == "develop"
+    response, _ = post(server, f"/task/{task_id}/add-step", {"csrf": token, "step": "review", "after": "develop"})
+    assert response.status == 303
+    assert conn.execute("SELECT pipeline FROM tasks WHERE id = %s", (task_id,)).fetchone()[0] == ["plan", "develop", "review"]
+    asked = []
+    monkeypatch.setattr(dashboard.attach, "ask_task", lambda conn, tid, q: asked.append((tid, q)) or {})
+    response, _ = post(server, f"/task/{task_id}/ask", {"csrf": token, "answer": "why?"})
+    assert response.status == 303 and asked == [(task_id, "why?")]
+    response, html = post(server, f"/task/{task_id}/redo", {"csrf": token, "step": "pr", "answer": ""})
+    assert response.status == 400 and "isn&#x27;t one" in html

@@ -57,6 +57,7 @@ class Refused(ops.Refused):
 # cfl ask ----------------------------------------------------------------------------------------------
 
 ASK_TOOLS = ("Read", "Grep", "Glob")
+ASK_KEPT = 8000  # characters of an answer kept in its event, for the task page
 ASK = (
     "The developer asks the question below. The code may have changed since this session: the factory commits"
     " and pushes after a step, other rounds and the developer edit it. Before you say what the code is or does"
@@ -105,6 +106,7 @@ def ask_task(conn: psycopg.Connection, tid: str, question: str, step: str | None
         task_id=tid,
         step=found,
         question=question,
+        answer=answer.text.strip()[:ASK_KEPT],
         model=answer.model,
         cost_usd=answer.cost_usd,
         tokens_in=answer.tokens_in,
