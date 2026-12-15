@@ -58,9 +58,13 @@ class Refused(ops.Refused):
 
 ASK_TOOLS = ("Read", "Grep", "Glob")
 ASK = (
-    "The developer asks (answer from the code and what you know of this task; don't change files, and keep it"
-    " short):\n{question}"
+    "The developer asks the question below. The code may have changed since this session: the factory commits"
+    " and pushes after a step, other rounds and the developer edit it. Before you say what the code is or does"
+    " now (what's committed, changed or passing), look at it again (read the files; `git log` and `git status`"
+    " where you can) rather than answering from memory. Don't change files, and keep it short.\n{question}"
 )
+# read-only: anything else is refused (dontAsk), and no tool here edits
+ASK_ALLOWED = (*ASK_TOOLS, "Bash(git log *)", "Bash(git status *)", "Bash(git diff *)", "Bash(git show *)")
 
 
 def ask_task(conn: psycopg.Connection, tid: str, question: str, step: str | None = None, ask=agents.ask) -> dict:
@@ -89,12 +93,23 @@ def ask_task(conn: psycopg.Connection, tid: str, question: str, step: str | None
         model=config.model_for(conn, tid, found or "explore"),
         minimal=False,
         cwd=cwd,
-        tools=ASK_TOOLS,
-        permission_mode="plan",
+        tools=(*ASK_TOOLS, "Bash"),
+        allowed_tools=ASK_ALLOWED,
+        permission_mode="dontAsk",
         resume=resume,
         timeout=900,
     )
-    db.event(conn, "task_asked", task_id=tid, step=found, question=question, cost_usd=answer.cost_usd)
+    db.event(
+        conn,
+        "task_asked",
+        task_id=tid,
+        step=found,
+        question=question,
+        model=answer.model,
+        cost_usd=answer.cost_usd,
+        tokens_in=answer.tokens_in,
+        tokens_out=answer.tokens_out,
+    )
     return {"task_id": tid, "session": found, "answer": answer.text.strip(), "cost_usd": answer.cost_usd}
 
 

@@ -96,7 +96,12 @@ def test_ask_asks_the_latest_saved_session_as_a_copy_or_reads_the_code_without_o
     reply = attach.ask_task(conn, task_id, "who gets the extra cent?", ask=ask)
     assert reply == {"task_id": task_id, "session": "explore", "answer": "The first person.", "cost_usd": 0.05}
     prompt, kw = seen[0]
-    assert kw["resume"] == "s-explore" and kw["cwd"] == folder and kw["permission_mode"] == "plan"
+    assert kw["resume"] == "s-explore" and kw["cwd"] == folder and kw["permission_mode"] == "dontAsk"
+    assert "Edit" not in kw["tools"] and "Bash(git status *)" in kw["allowed_tools"]
+    assert "look at it again" in prompt, "the session may predate what the factory committed since"
     assert "who gets the extra cent?" in prompt and not kw.get("keep_session"), "a copy that isn't kept"
+    task = ops.task(conn, task_id)
+    assert task["cost_usd"] == pytest.approx(0.05) == task["asked_cost_usd"], "what asking cost is the task's"
+    assert ops.costs(conn, "today", task_id)["total"]["cost_usd"] == pytest.approx(0.05)
     with pytest.raises(ops.Refused, match="no saved develop session"):
         attach.ask_task(conn, task_id, "why?", step="develop", ask=ask)
