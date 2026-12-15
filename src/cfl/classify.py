@@ -47,11 +47,11 @@ def schema(repos: list[str]) -> dict:
 
 def run(ctx: Context, ask=agents.ask, root: Path | None = None) -> Result:
     task = ctx.conn.execute(
-        "SELECT title, body, kind, repos, skip, pipeline, source, source_ref, linear_issue_id"
+        "SELECT title, body, kind, repos, skip, pipeline, source, source_ref, linear_issue_id, explore"
         " FROM tasks WHERE id = %s",
         (ctx.task_id,),
     ).fetchone()
-    title, body, kind, repos, skip, pipeline, source, source_ref, linear_issue_id = task
+    title, body, kind, repos, skip, pipeline, source, source_ref, linear_issue_id, explore_first = task
     if kind == "pr-review" and source != "pr":
         raise RuntimeError(
             f"a pr-review task needs a GitHub PR URL as its text, got a {source} task ({source_ref or title!r}):"
@@ -84,6 +84,8 @@ def run(ctx: Context, ask=agents.ask, root: Path | None = None) -> Result:
         pipeline = list(pipelines.for_kind(kind, tuple(skip)))
         if kind in {"bug", "alert"} and not needs_plan and "plan" in pipeline:
             pipeline.remove("plan")
+    if explore_first and "explore" not in pipeline:
+        pipeline = ["explore", *pipeline]
     no_factory_md = [r for r in repos if r in known and _published(known[r]) is None]
     if project is None and root is None and repos and (owner := projects.of_repo(repos[0])) is not None:
         project = owner  # several projects and none given: the repos classify picked decide it

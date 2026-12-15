@@ -28,9 +28,9 @@ from pathlib import Path
 import yaml
 
 from cfl import config, paths
-from cfl.pipeline import DEFAULT_PIPELINES, UNIT_STEPS, pipeline_for
+from cfl.pipeline import DEFAULT_PIPELINES, EXPLORE, UNIT_STEPS, pipeline_for
 
-BUILT_IN = frozenset({s for p in DEFAULT_PIPELINES.values() for s in p})
+BUILT_IN = frozenset({s for p in DEFAULT_PIPELINES.values() for s in p} | {EXPLORE})
 NAME = re.compile(r"[a-z][a-z0-9_-]{0,30}")
 STEP_KEYS = frozenset({"run", "timeout", "on_fail", "repos"})
 ON_FAIL = ("fail", "continue")

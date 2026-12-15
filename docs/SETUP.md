@@ -315,19 +315,26 @@ cfl close <id> --reason <why>                            # a failed or paused ta
   them. The factory's own protections (`.claude/` settings and hooks) are never lifted.
 - `cfl skip ID review` and `cfl unskip ID review`: change the steps, also while another step runs.
   Skipping review or checks keeps the PR a draft, and its body says so.
-- `cfl redo ID STEP [--note TEXT]`: run plan, develop, review or checks again, once, with your note.
-  Plan and develop run as a new round (a new plan is approved again, then develop gets a round); review and
+- `cfl add --explore "text"` (or `cfl add-step ID explore`): explore first. A read-only run finds where
+  the code is, what matters, the options and the questions for you, then the task stops at a checkpoint:
+  read it with `cfl decisions N`, talk it through with `cfl attach ID explore`, add notes, then go on.
+  Plan builds on what it found.
+- `cfl ask ID QUESTION`: ask the task. Its latest saved session (explore, plan or develop; `--step`
+  for another) answers as a read-only copy, or a fresh read-only run when there is none. The task goes on
+  and nothing is passed on to it: `cfl tell` what should be.
+- `cfl redo ID STEP [--note TEXT]`: run explore, plan, develop, review or checks again, once, with your
+  note. Explore, plan and develop run as a new round (a new plan is approved again, then develop gets a round); review and
   checks run again on the same code. What follows comes from the usual loops and the PR updates. An open
   checkpoint, PR review or review dispute is closed as replaced.
 - `cfl add-step ID STEP [--after STEP]`: add a step the task doesn't have (`--after classify`: first).
 - `cfl hold ID plan develop` and `cfl unhold ID`: checkpoints, as above. `cfl pause ID` stops it now.
-- `cfl attach ID [plan|develop]`: take over the step's Claude session in your terminal. It is a copy:
-  the factory's own session stays as it was. Plan opens read-only; develop can edit. `cfl attach ID
+- `cfl attach ID [explore|plan|develop]`: take over the step's Claude session in your terminal. It is a
+  copy: the factory's own session stays as it was. Explore and plan open read-only; develop can edit. `cfl attach ID
   --explore` starts a read-only session of your own in the task's folder, told what the task knows so far
   (a later `--explore` offers to continue it). The task waits while you're in. When you `/exit`:
   your develop changes are committed as a develop round by you (never a forbidden path), so review and
   checks run on them and the PR updates; then cfl writes what you found and decided as notes, which you
-  save, edit or drop. Plan and develop keep their sessions for this; review's aren't kept.
+  save, edit or drop. Explore, plan and develop keep their sessions for this; review's aren't kept.
 
 ## 8. Make it yours
 

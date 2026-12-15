@@ -20,6 +20,7 @@ from cfl import paths
 DEFAULTS: dict = {
     "models": {
         "classify": "haiku",
+        "explore": "opus",
         "plan": "opus",
         "develop": "sonnet",
         "review": "opus",
@@ -28,7 +29,7 @@ DEFAULTS: dict = {
         "linear": "haiku",
         "inputs": "haiku",
     },
-    "effort": {"plan": "high", "develop": "high", "review": "high", "learn": "medium"},
+    "effort": {"explore": "high", "plan": "high", "develop": "high", "review": "high", "learn": "medium"},
     "concurrency": {"per_repo": 3, "total": 3},
     "gates": {"plan_approval": True, "post_review": True},
     "limits": {"cycles": 2, "run_cost_usd": {}},

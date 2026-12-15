@@ -141,6 +141,7 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS name_given boolean NOT NULL DEFAULT f
 CREATE UNIQUE INDEX IF NOT EXISTS tasks_name ON tasks (name);
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS stop_after text[] NOT NULL DEFAULT '{}';  -- cfl hold: a checkpoint after each
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS lifted jsonb NOT NULL DEFAULT '{}';  -- cfl tell --allow/--limit: FACTORY.md rules the developer lifted for this task (steer.lift)
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS explore boolean NOT NULL DEFAULT false;  -- cfl add --explore: classify puts explore first
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS redo jsonb NOT NULL DEFAULT '[]';  -- cfl redo: [[step, after step id], ...] (pipeline.Task.redo)
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS project text;  -- projects.py id; NULL: classify picks it from the repos
 -- closed is a failure a person has dealt with (cfl close). The inline CHECK above never reaches an existing

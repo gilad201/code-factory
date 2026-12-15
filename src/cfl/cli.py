@@ -154,6 +154,10 @@ def add(args: argparse.Namespace) -> int:
             except ops.Refused as error:
                 print(f"cfl: {error}", file=sys.stderr)
                 return 1
+        if args.explore:
+            fields["explore"] = True
+            if fields["pipeline"] and "explore" not in fields["pipeline"]:
+                fields["pipeline"].insert(0, "explore")
         task_id = store.add_task(conn, args.title, **fields)
         name = conn.execute("SELECT name FROM tasks WHERE id = %s", (task_id,)).fetchone()[0]
     print(f"{task_id}  {name}" if name else task_id)
@@ -335,6 +339,20 @@ def run_attach(args: argparse.Namespace) -> int:
     except (EOFError, KeyboardInterrupt):
         print("\ncfl: attach ended", file=sys.stderr)
         return 1
+
+
+def ask_task(args: argparse.Namespace) -> int:
+    question = " ".join(args.question)
+    try:
+        with db.connect() as conn:
+            reply = attach.ask_task(conn, args.task_id, question, args.step)
+    except ops.Refused as error:
+        print(f"cfl: {error}", file=sys.stderr)
+        return 1
+    where = f"its {reply['session']} session (a copy)" if reply["session"] else "a fresh read-only run"
+    print(reply["answer"])
+    print(f"\n(asked {where}, ${reply['cost_usd']:.2f}; nothing is passed on: `cfl tell {args.task_id} ...` what should be)")
+    return 0
 
 
 def redo_step(args: argparse.Namespace) -> int:
@@ -621,6 +639,11 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("add", help="add a task from text (the MCP's add_tasks is the real way)")
     p.add_argument("title")
     p.add_argument("--pipeline", help="comma-separated steps after classify; classify sets it otherwise")
+    p.add_argument(
+        "--explore",
+        action="store_true",
+        help="explore first: a read-only run that finds where and how, then stops so you can talk it through",
+    )
     p.add_argument("--project", help="the project it is for (an id from cfl doctor); classify picks one otherwise")
     p.add_argument("--stop-after", help="comma-separated steps to stop after for a checkpoint (as cfl hold)")
     p.set_defaults(func=add)
@@ -698,6 +721,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("step", nargs="?", choices=attach.SESSION_STEPS, help="whose session: the latest of either by default")
     p.add_argument("--explore", action="store_true", help="a read-only session of your own in the task's folder")
     p.set_defaults(func=run_attach)
+    p = sub.add_parser(
+        "ask", help="ask a task a question: its latest saved session answers, as a read-only copy; the task goes on"
+    )
+    p.add_argument("task_id")
+    p.add_argument("question", nargs="+")
+    p.add_argument("--step", choices=attach.SESSION_STEPS, help="whose session: the latest of any by default")
+    p.set_defaults(func=ask_task)
     p = sub.add_parser(
         "redo",
         help="run a step again with an optional note: plan or develop as a new round, review or checks on the "

@@ -31,7 +31,7 @@ import psycopg
 
 from cfl import agents, config, db, develop, factory_md, ops, paths, steer, workspace
 
-SESSION_STEPS = ("plan", "develop")
+SESSION_STEPS = ("explore", "plan", "develop")
 READ_ONLY = frozenset({"plan", "explore"})
 PERSON = "person"  # a develop run's model when the developer made the change
 SUMMARY = {
@@ -50,8 +50,52 @@ WAIT_POLL = 3.0  # seconds between looks while waiting for a running step
 QUICK_EXIT = 5.0  # a session shorter than this, with nothing saved, didn't really start
 
 
-class Refused(RuntimeError):
+class Refused(ops.Refused):
     pass
+
+
+# cfl ask ----------------------------------------------------------------------------------------------
+
+ASK_TOOLS = ("Read", "Grep", "Glob")
+ASK = (
+    "The developer asks (answer from the code and what you know of this task; don't change files, and keep it"
+    " short):\n{question}"
+)
+
+
+def ask_task(conn: psycopg.Connection, tid: str, question: str, step: str | None = None, ask=agents.ask) -> dict:
+    """Ask the task's latest saved session (explore, plan or develop; or `step`'s) a question, as a read-only
+    copy: the factory's own session, and the task, stay as they were. With no saved session, a fresh read-only
+    run in the task's folder, told what the task knows so far. Nothing is paused and nothing is passed on:
+    `cfl tell` what should be."""
+    if step is not None and step not in SESSION_STEPS:
+        raise Refused(f"ask {' | '.join(SESSION_STEPS)}'s session, or leave the step out for the latest")
+    if not question.strip():
+        raise Refused("ask what? cfl ask TASK QUESTION")
+    row = conn.execute(
+        "SELECT step, output->'session' FROM steps WHERE task_id = %s AND step = ANY(%s) AND state = 'finished'"
+        " AND output->'session' IS NOT NULL AND output->>'session' <> 'null' ORDER BY id DESC LIMIT 1",
+        (tid, [step] if step else list(SESSION_STEPS)),
+    ).fetchone()
+    if row is not None and Path(row[1]["cwd"]).is_dir():
+        found, cwd, resume, prompt = row[0], Path(row[1]["cwd"]), row[1]["id"], ASK.format(question=question)
+    elif step is not None:
+        raise Refused(f"no saved {step} session for this task: leave the step out to ask from the code")
+    else:
+        found, cwd, resume = None, _task_folder(conn, tid), None
+        prompt = _context(conn, tid).rsplit("\nStart with", 1)[0] + "\n\n" + ASK.format(question=question)
+    answer = ask(
+        prompt,
+        model=config.model_for(conn, tid, found or "explore"),
+        minimal=False,
+        cwd=cwd,
+        tools=ASK_TOOLS,
+        permission_mode="plan",
+        resume=resume,
+        timeout=900,
+    )
+    db.event(conn, "task_asked", task_id=tid, step=found, question=question, cost_usd=answer.cost_usd)
+    return {"task_id": tid, "session": found, "answer": answer.text.strip(), "cost_usd": answer.cost_usd}
 
 
 def sessions_root() -> Path:
@@ -205,7 +249,7 @@ def _step(conn: psycopg.Connection, tid: str, step: str | None) -> dict:
         (tid, [step] if step else list(SESSION_STEPS)),
     ).fetchone()
     if row is None:
-        what = step or "plan or develop"
+        what = step or "explore, plan or develop"
         raise Refused(f"no saved {what} session for this task (a Codex run, or one from before sessions were kept): try --explore")
     step_id, found, unit_id, rnd, session = row
     cwd = Path(session["cwd"])
@@ -283,7 +327,7 @@ def _banner(target: dict, name: str) -> str:
     what = {
         "plan": f"{name}'s plan session (a copy: the factory's own stays as it was)",
         "develop": f"{name}'s develop session (a copy), in its worktree",
-        "explore": f"your explore session on {name}",
+        "explore": f"{name}'s explore session (a copy)" if "step_id" in target else f"your explore session on {name}",
     }[target["step"]]
     after = "your changes are committed for review and checks, then " if target["step"] == "develop" else ""
     return f"Attaching to {what}, {mode}. The task waits meanwhile. When you /exit: {after}notes from it, if you want them."
