@@ -34,7 +34,7 @@ from pathlib import Path
 
 import yaml
 
-from cfl import agents, config, factory_md, instructions, wording, workspace
+from cfl import agents, config, factory_md, instructions, steer, wording, workspace
 from cfl.step_types import Context, Result
 
 BASE_TOOLS = (
@@ -91,9 +91,10 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
     model = config.model_for(ctx.conn, ctx.task_id, "develop")
     if not agents.enforces_rules(model):
         refuse = (*refuse, *after_run_refused(ws.spec.forbidden_paths, operator_paths(the_brief)))
+    prompt, wired, notes = steer.wire(ctx, _prompt(the_brief, ws), SCHEMA)
     try:
         answer = ask(
-            _prompt(the_brief, ws),
+            prompt,
             model=model,
             minimal=False,
             cwd=ws.repo_dir,
@@ -103,15 +104,18 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
             permission_mode="dontAsk",
             effort=str(config.for_task("effort.develop", ctx.conn, ctx.task_id)),
             append_system=text,
-            schema=SCHEMA,
+            schema=wired,
             max_budget_usd=config.for_task("limits.run_cost_usd.develop", ctx.conn, ctx.task_id),
             timeout=3600,
             log=log,
+            inbox=notes,
+            keep_session=True,
         )
         pending, refused = _pending_claude(ws, stage, operator_paths(the_brief))
     finally:
         shutil.rmtree(stage, ignore_errors=True)  # gone before `git add -A`, whatever happened
     out = dict(answer.structured)
+    out["session"] = {"id": answer.session_id, "cwd": str(ws.repo_dir)} if answer.session_id else None
     out["claude_pending"] = pending
     out["claude_refused"] = refused
     out["claude_summary"] = out.get("claude_summary") or ""

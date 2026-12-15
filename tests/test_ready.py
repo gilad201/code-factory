@@ -139,3 +139,11 @@ def test_a_unit_without_a_pr_url_fails(conn, ctx):
     conn.execute("UPDATE units SET pr_url = NULL WHERE id = %s", (ctx.unit_id,))
     with pytest.raises(RuntimeError, match="no PR URL"):
         run(ctx, FakeGh(view()))
+
+
+def test_a_skipped_review_keeps_the_pr_a_draft_for_a_person(conn, ctx):
+    conn.execute("UPDATE tasks SET skip = '{review}' WHERE id = 't-1'")
+    gh = FakeGh(view())
+    out = run(ctx, gh).output
+    assert gh.ran("pr", "ready") == [] and out["marked_ready"] is False and out["skipped_steps"] == ["review"]
+    assert pipeline.needs_person(out), "the person is asked, with the PR still a draft"

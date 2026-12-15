@@ -1640,3 +1640,14 @@ def test_a_tasks_place_in_its_pipeline_shows_on_the_lists_and_its_page():
     strip = dashboard.pipeline_strip(task | {"pipeline": ["plan"]}, [{"step": "classify", "state": "finished"}])
     assert strip.startswith('<p class="muted">step 2/10 · plan</p>')
     assert dashboard.fmt_position("recheck") == "recheck" and dashboard.fmt_position("") == ""
+
+
+def test_a_task_page_lists_your_notes_and_takes_a_new_one():
+    detail = hostile_task()
+    detail["task"] |= {"stop_after": ["develop"]}
+    detail["notes"] = [{"id": 1, "text": XSS, "step_id": 4, "live": True}]
+    html = dashboard.render_task(detail, csrf="tok")
+    assert "Stops after" in html and "live to step 4" in html and XSS not in html
+    assert 'action="/task/t-1/tell"' in html and 'name="csrf" value="tok"' in html
+    assert dashboard.task_action("/task/t-1/tell") == ("t-1", "tell")
+    assert 'action="/task/t-1/tell"' not in dashboard.render_task(detail), "no form without the token"

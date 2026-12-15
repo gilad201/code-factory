@@ -36,7 +36,7 @@ def build() -> MCPServer:
     @server.tool()
     def add_tasks(items: list[dict[str, Any]]) -> dict[str, Any]:
         """Add one or many tasks. Each item: {text (a sentence, a Linear id/URL, a GitHub PR URL, or an
-        alert's Slack link), kind? (pr-review only with a PR URL as the text), repos? (owner/name), project? (an id: which project it is for; classify picks one otherwise), skip? / only? (step names),
+        alert's Slack link), kind? (pr-review only with a PR URL as the text), repos? (owner/name), project? (an id: which project it is for; classify picks one otherwise), skip? / only? (step names), stop_after? (step names: a checkpoint after each, as hold()),
         linear? (false: no Linear issue or sync for this task)}. A Linear id/URL becomes a task with the
         ticket's text. A GitHub PR URL is the work only when it is the whole text, the text asks to
         review it ('review <url>'), or it says follow-up to / build on <url>; anywhere else it is a
@@ -128,6 +128,35 @@ def build() -> MCPServer:
         reason. Refused for any other state, while a step runs, or without a reason. Only on the developer's
         request."""
         return call_task(ops.close, task_id, reason, ops.CLI_USER)
+
+    @server.tool()
+    def tell(task_id: str, text: str) -> dict[str, Any]:
+        """Give a task the developer's note (their words, never yours): a running plan, develop or review run gets
+        it at its next tool call, else the next one reads it. It works inside FACTORY.md's rules; each step says
+        in developer_notes what it did about each note. Only on the developer's request."""
+        return call(ops.tell, task_id, text, ops.CLI_USER)
+
+    @server.tool()
+    def skip(task_id: str, steps: list[str]) -> dict[str, Any]:
+        """Take steps out of a task's pipeline, also while another of its steps runs. Skipping review or checks
+        keeps the PR a draft that says so. unskip(task_id, steps) puts them back. Only on the developer's request."""
+        return call(ops.skip, task_id, steps, ops.CLI_USER)
+
+    @server.tool()
+    def unskip(task_id: str, steps: list[str]) -> dict[str, Any]:
+        """Put skipped steps back where the task's kind has them."""
+        return call(ops.unskip, task_id, steps, ops.CLI_USER)
+
+    @server.tool()
+    def hold(task_id: str, steps: list[str]) -> dict[str, Any]:
+        """Stop the task after each run of these steps with a `checkpoint` decision; its answer is continue,
+        skip <step> ..., or a note for the next steps. unhold(task_id) ends it. Only on the developer's request."""
+        return call(ops.hold, task_id, steps, ops.CLI_USER)
+
+    @server.tool()
+    def unhold(task_id: str, steps: list[str] | None = None) -> dict[str, Any]:
+        """Stop holding the task after these steps, or after any."""
+        return call(ops.unhold, task_id, steps, ops.CLI_USER)
 
     @server.tool()
     def rename(task_id: str, name: str) -> dict[str, Any]:

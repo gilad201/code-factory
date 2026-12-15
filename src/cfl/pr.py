@@ -109,6 +109,15 @@ def closes(ctx: Context, repo: str) -> str | None:
     return f"Fixes {ref}" if m["repo"].lower() == repo.lower() else f"Part of {ref}"
 
 
+SAFETY_STEPS = ("review", "checks")  # skipping either keeps the PR a draft (ready.py) and the body says so
+
+
+def skipped_safety(conn, task_id: str) -> list[str]:
+    """review and checks, when the developer skipped them for the task (cfl skip)."""
+    skipped = conn.execute("SELECT skip FROM tasks WHERE id = %s", (task_id,)).fetchone()[0]
+    return [s for s in SAFETY_STEPS if s in skipped]
+
+
 def body_for(ctx: Context, repo: str, depends_on: list[str], repo_dir: Path | None = None) -> str:
     brief = develop.brief(ctx)
     task = brief["task"]
@@ -130,6 +139,12 @@ def body_for(ctx: Context, repo: str, depends_on: list[str], repo_dir: Path | No
         # never its path: the folder is under the developer's home, and the body is published
         where = f"`cfl override status {repo_dir.name}` shows where"
         lines += [f"{OVERRIDE_LINE} on the developer's machine ({where}), not this repo's docs/code-factory/FACTORY.md.", ""]
+    if passed_over := skipped_safety(ctx.conn, ctx.task_id):
+        lines += [
+            f"**The developer skipped {' and '.join(passed_over)}** for this task: this PR stays a draft. "
+            + "Check it as those steps would have before marking it ready.",
+            "",
+        ]
     if brief.get("operator_edits"):
         lines += [
             "### For the operator, before merge",

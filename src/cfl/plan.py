@@ -11,7 +11,7 @@ operator to make on the PR. Other `.claude/` files go through develop's stage an
 
 import json
 
-from cfl import agents, claims, config, develop, factory_md, instructions, paths, projects, workspace
+from cfl import agents, claims, config, develop, factory_md, instructions, paths, projects, steer, workspace
 from cfl.step_types import Context, Result
 
 TOOLS = ("Read", "Grep", "Glob")
@@ -91,7 +91,11 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
     root, read_at = workspace.prepare_readonly(ctx.task_id, readable, log)
     dirs = {repo: root / repo.split("/", 1)[1] for repo in readable}
     text, sources = instructions.resolve("plan", {r: dirs[r] for r in repos})
-    prompt = _prompt(ctx, title, body, kind, repos, readable, read_at)
+    prompt, wired, notes = steer.wire(
+        ctx,
+        _prompt(ctx, title, body, kind, repos, readable, read_at),
+        schema(sorted(set(_project_repos(ctx)) | set(readable))),
+    )
     answer = ask(
         prompt,
         model=config.model_for(ctx.conn, ctx.task_id, "plan"),
@@ -101,10 +105,12 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
         permission_mode="plan",
         effort=str(config.for_task("effort.plan", ctx.conn, ctx.task_id)),
         append_system=text,
-        schema=schema(sorted(set(_project_repos(ctx)) | set(readable))),
+        schema=wired,
         max_budget_usd=config.for_task("limits.run_cost_usd.plan", ctx.conn, ctx.task_id),
         timeout=1800,
         log=log,
+        inbox=notes,
+        keep_session=True,
     )
     plan = answer.structured
     _sync_units(ctx, plan["units"])
@@ -121,6 +127,7 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
     plan["instructions_from"] = sources
     plan["read_at"] = read_at
     plan["denied_commands"] = list(answer.denied)
+    plan["session"] = {"id": answer.session_id, "cwd": str(root)} if answer.session_id else None
     plan["markdown"] = markdown(plan)
     return Result(plan, answer.model, answer.cost_usd, answer.tokens_in, answer.tokens_out)
 

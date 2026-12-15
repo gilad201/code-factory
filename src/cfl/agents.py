@@ -10,6 +10,9 @@ Every step calls `agents.ask` with claude.ask's arguments and gets a claude.Answ
 can't keep a call's promise refuses it rather than run it without: connector calls (Linear, Slack) need
 Claude, and a backend without per-path rules (enforces_rules) has develop check the diff instead.
 
+Only Claude takes the developer's notes while it runs (`inbox`, steer.py); another backend gets them in its
+next step's prompt.
+
 Adding a backend: a module with an `ask` of the same signature that raises a claude.ClaudeFailed on
 failure, an entry in BACKENDS, and its name in RULES if it enforces allowed and disallowed tool rules
 inside the run.
@@ -49,4 +52,7 @@ def ask(prompt: str, *, model: str, **kwargs) -> claude.Answer:
     backend, name = split(model)
     if kwargs.get("connector_tools") and backend != "claude":
         raise claude.ClaudeFailed(f"{model}: connector calls (Linear, Slack) need a claude model")
+    if backend != "claude":
+        kwargs.pop("inbox", None)  # no way into a running run: its notes wait for the next step
+        kwargs.pop("keep_session", None)  # nothing for cfl attach to resume
     return BACKENDS[backend](prompt, model=name, **kwargs)

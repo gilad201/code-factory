@@ -1,0 +1,134 @@
+"""Steering a task: notes (cfl tell) reach its steps, before and while they run; skip, unskip and hold change
+its route; a checkpoint's answer is applied."""
+
+import json
+import subprocess
+import sys
+import textwrap
+
+import pytest
+
+from cfl import claude, ops, steer, steps, store
+
+FAKE_CLAUDE = textwrap.dedent(
+    """
+    import json, sys
+    def out(event):
+        print(json.dumps(event), flush=True)
+    got = [json.loads(sys.stdin.readline())["message"]["content"]]
+    out({"type": "system", "subtype": "init"})
+    got.append(json.loads(sys.stdin.readline())["message"]["content"])  # a note, sent while it runs
+    out({"type": "result", "is_error": False, "result": "", "structured_output": {"got": got},
+         "session_id": "s-1", "total_cost_usd": 0.001, "modelUsage": {}})
+    rest = sys.stdin.read()  # stdin closes after the result
+    sys.exit(0 if rest == "" else 3)
+    """
+)
+
+
+def test_a_running_claude_gets_the_prompt_then_each_note_and_ends_when_it_answers(tmp_path):
+    script = tmp_path / "claude.py"
+    script.write_text(FAKE_CLAUDE)
+    queue = [[], ["use the retry helper"]]
+    events = []
+    code, _, _, timed_out = claude.stream(
+        [sys.executable, str(script)],
+        cwd=tmp_path,
+        timeout=20,
+        popen=subprocess.Popen,
+        on_event=events.append,
+        first="the task",
+        inbox=lambda: queue.pop(0) if queue else [],
+        poll=0.05,
+    )
+    assert (code, timed_out) == (0, False)
+    assert events[-1]["structured_output"] == {"got": ["the task", "use the retry helper"]}
+
+
+def test_a_kept_session_has_no_no_persistence_flag_and_comes_back_with_its_id():
+    seen = []
+
+    class Child:
+        def __init__(self):
+            import io
+
+            done = {"type": "result", "is_error": False, "result": "", "session_id": "s-9", "modelUsage": {}}
+            self.stdout, self.returncode = io.StringIO(json.dumps(done) + "\n"), 0
+
+        def poll(self):
+            return 0
+
+        def wait(self, timeout=None):
+            return 0
+
+        def kill(self):
+            pass
+
+    def popen(argv, **kw):
+        seen.append(argv)
+        return Child()
+
+    kept = claude.ask("p", model="sonnet", popen=popen, keep_session=True)
+    gone = claude.ask("p", model="sonnet", popen=popen)
+    assert "--no-session-persistence" not in seen[0] and "--no-session-persistence" in seen[1]
+    assert (kept.session_id, gone.session_id) == ("s-9", None)
+
+
+@pytest.mark.pg
+def test_notes_go_into_the_prompt_once_and_new_ones_arrive_live(conn, pg_dsn, monkeypatch):
+    monkeypatch.setenv("CFL_DSN", pg_dsn)
+    task_id = store.add_task(conn, "fix the split")
+    first = ops.tell(conn, task_id, "keep the public API")
+    assert first["delivery"] == "the next plan, develop or review run reads it"
+    step_id = conn.execute("INSERT INTO steps (task_id, step, model) VALUES (%s, 'develop', 'sonnet') RETURNING id", (task_id,)).fetchone()[0]
+    ctx = steps.Context(conn, task_id, None, step_id, 1, None)
+    prompt, schema, inbox = steer.wire(ctx, "do it", {"type": "object", "properties": {"summary": {}}})
+    assert "keep the public API" in prompt and "developer_notes" in schema["properties"]
+    assert inbox() == [], "the note in the prompt isn't sent again"
+    assert "gets it now" in ops.tell(conn, "fix-split", "and add a test for 3 people")["delivery"]
+    live = inbox()
+    assert len(live) == 1 and live[0].endswith("and add a test for 3 people") and "FACTORY.md" in live[0]
+    assert conn.execute("SELECT step_id, live FROM notes ORDER BY id").fetchall() == [(step_id, False), (step_id, True)]
+    assert [n["text"] for n in ops.task(conn, task_id)["notes"]] == ["keep the public API", "and add a test for 3 people"]
+
+
+@pytest.mark.pg
+def test_tell_refuses_an_empty_note_and_an_ended_task(conn):
+    task_id = store.add_task(conn, "x")
+    with pytest.raises(ops.Refused, match="empty"):
+        ops.tell(conn, task_id, "  ")
+    store.set_state(conn, task_id, "done")
+    with pytest.raises(ops.Refused, match="can't tell a task that is done"):
+        ops.tell(conn, task_id, "more")
+
+
+@pytest.mark.pg
+def test_skip_and_unskip_keep_the_kinds_order_and_never_touch_a_running_step(conn):
+    task_id = store.add_task(conn, "x", kind="bug", pipeline=["plan", "develop", "review", "checks", "pr", "ready", "learn"])
+    assert ops.skip(conn, task_id, ["review", "learn"])["pipeline"] == ["plan", "develop", "checks", "pr", "ready"]
+    assert ops.unskip(conn, task_id, ["review"]) == {
+        "task_id": task_id, "pipeline": ["plan", "develop", "review", "checks", "pr", "ready"], "skip": ["learn"],
+    }  # fmt: skip
+    conn.execute("INSERT INTO steps (task_id, step) VALUES (%s, 'develop')", (task_id,))
+    with pytest.raises(ops.Refused, match="develop is running"):
+        ops.skip(conn, task_id, ["develop"])
+    assert "review" not in ops.skip(conn, task_id, ["review"])["pipeline"], "another step may run meanwhile"
+    for bad, why in ((["classify"], "always runs"), (["nope"], "unknown step")):
+        with pytest.raises(ops.Refused, match=why):
+            ops.skip(conn, task_id, bad)
+
+
+@pytest.mark.pg
+def test_a_checkpoint_answer_continues_skips_or_becomes_a_note(conn):
+    task_id = store.add_task(conn, "x", kind="bug", pipeline=["plan", "develop", "review", "checks", "pr"])
+    assert ops.hold(conn, task_id, ["develop", "review"])["stop_after"] == ["develop", "review"]
+    asked = []
+    for answer in ("continue", "skip review", "use smaller commits"):
+        step_id = conn.execute("INSERT INTO steps (task_id, step, state) VALUES (%s, 'develop', 'finished') RETURNING id", (task_id,)).fetchone()[0]
+        decision = store.ask(conn, task_id, "checkpoint", step_id, None)
+        ops.answer(conn, decision, answer)
+        asked.append(conn.execute("SELECT answer FROM decisions WHERE id = %s", (decision,)).fetchone()[0])
+    assert asked == ["continue", "skip review", "continue, with a note: use smaller commits"]
+    assert "review" not in conn.execute("SELECT pipeline FROM tasks WHERE id = %s", (task_id,)).fetchone()[0]
+    assert [n["text"] for n in steer.notes(conn, task_id)] == ["use smaller commits"]
+    assert ops.unhold(conn, task_id)["stop_after"] == []

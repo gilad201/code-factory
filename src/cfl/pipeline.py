@@ -4,6 +4,10 @@ A pipeline is classify, then the task's steps in order. Steps before the first p
 for the task (plan); the per-repo steps run for each unit (develop ... ready), in the
 units' depends_on order; steps after them run once more for the task (learn, post).
 
+A person can hold a task after some steps (`cfl hold`, Task.stop_after): each finished run of one asks a
+`checkpoint` before anything else about it, and any answer goes on (ops.answer applies a skip or keeps an
+instruction for the next steps).
+
 Gates ask a person: after `plan` (plan_approval), after `ready` (pr_human_review: the PR is ready for a
 person to review and merge, or the plan left edits to decision paths for the operator and the PR stays a
 draft), before `post` (post_review), and after the develop/review loop's last round (review_dispute). A
@@ -71,6 +75,7 @@ REWORK_STEPS = frozenset({"develop", "checks"})
 MAX_ROUNDS = 2  # the default for limits.cycles
 AFTER_GATES = {"plan": "plan_approval", "ready": "pr_human_review"}
 BEFORE_GATES = {"post": "post_review"}
+CHECKPOINT = "checkpoint"  # cfl hold's stop after a step: before that step's own gate, if it has one
 
 
 @dataclass(frozen=True)
@@ -80,6 +85,7 @@ class Task:
     pipeline: tuple[str, ...]
     linear: bool = False  # the task's own switch for Linear sync
     retried_after: int = 0  # the id of the last step run when a person retried the task; 0: never
+    stop_after: tuple[str, ...] = ()  # cfl hold: a checkpoint decision after each run of these steps
 
 
 @dataclass(frozen=True)
@@ -451,6 +457,8 @@ def _settle(snap: Snapshot, step: str, unit_id: int | None, rnd: int) -> Action 
         if _retried(snap, run.id):
             return Start(step, unit_id, rnd)
         return Fail(f"{step} {run.state}: {run.error or 'no error recorded'}")
+    if step in snap.task.stop_after and _decision(snap, CHECKPOINT, run.id) is None:
+        return Decide(CHECKPOINT, run.id, run.unit_id)  # any answer goes on: ops.answer applies a skip or a note
     if step in AFTER_GATES:
         return _after_gate(snap, step, run)
     return None

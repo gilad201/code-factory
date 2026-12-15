@@ -238,6 +238,8 @@ flowchart TD
     pr -->|"chore"| learn["learn"]
     ready --> pr_human_review{"pr_human_review: approved, or what is wrong"}
     pr_human_review --> learn
+    develop -.->|"cfl hold: after any step you name"| checkpoint{"checkpoint: continue, skip a step, or a note"}
+    checkpoint -.-> review
     learn --> finish["done: you merge on GitHub, the factory never merges"]
     rreview --> post_review{"post_review: post, drop, or edit"}
     post_review -->|"post"| post["post: the review goes up under your login"]
@@ -298,6 +300,19 @@ cfl close <id> --reason <why>                            # a failed or paused ta
   failed checks with your reason. A retry would only give develop another round.
 - **`take_issue`:** `cfl claim` found a Linear issue that may already be someone's. `take` claims it,
   `leave` stops the task.
+- **`checkpoint`:** you asked the task to stop after a step (`cfl hold ID develop`, or `cfl add
+  --stop-after plan,develop`). `continue` goes on, `skip review` (any steps) takes steps out, and anything
+  else is a note for the next steps, and it goes on.
+
+### Steering a running task
+
+- `cfl tell ID "use the existing retry helper"`: a note in your words. A running plan, develop or
+  review (on Claude) gets it at its next tool call; otherwise the next one reads it. Each step says what it
+  did about each note. Notes work inside FACTORY.md's rules: they can't unlock forbidden paths or limits.
+- `cfl skip ID review` and `cfl unskip ID review`: change the steps, also while another step runs.
+  Skipping review or checks keeps the PR a draft, and its body says so.
+- `cfl hold ID plan develop` and `cfl unhold ID`: checkpoints, as above. `cfl pause ID` stops it now.
+- Plan, develop and review keep their Claude session, so a later `cfl attach` can resume it.
 
 ## 8. Make it yours
 

@@ -648,6 +648,11 @@ def test_the_mcp_serves_the_tools_and_a_refusal_is_a_tool_error_with_why(conn, p
     assert names == {
         "add_tasks",
         "rename",
+        "tell",
+        "skip",
+        "unskip",
+        "hold",
+        "unhold",
         "status",
         "task",
         "decisions",

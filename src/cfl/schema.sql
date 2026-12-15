@@ -139,6 +139,7 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS linear_issue_url text;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS name text;  -- a short kebab-case name (store.NAME), unique; the id works too
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS name_given boolean NOT NULL DEFAULT false;  -- a person named it: classify keeps it
 CREATE UNIQUE INDEX IF NOT EXISTS tasks_name ON tasks (name);
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS stop_after text[] NOT NULL DEFAULT '{}';  -- cfl hold: a checkpoint after each
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS project text;  -- projects.py id; NULL: classify picks it from the repos
 -- closed is a failure a person has dealt with (cfl close). The inline CHECK above never reaches an existing
 -- database, so this pair replaces it (Postgres's default name) and can run again.
@@ -151,11 +152,25 @@ ALTER TABLE tasks ADD CONSTRAINT tasks_source_check CHECK (source IN ('text', 'l
 -- The decision kinds grow here: a database made before a kind existed gets it through this pair, which
 -- replaces the column CHECK (Postgres's default name) and can run again. Keep it the full list.
 ALTER TABLE decisions DROP CONSTRAINT IF EXISTS decisions_kind_check;
-ALTER TABLE decisions ADD CONSTRAINT decisions_kind_check CHECK (kind IN ('plan_approval', 'question', 'review_dispute', 'pr_human_review', 'post_review', 'claude_edits', 'take_issue'));
+ALTER TABLE decisions ADD CONSTRAINT decisions_kind_check CHECK (kind IN ('plan_approval', 'question', 'review_dispute', 'pr_human_review', 'post_review', 'claude_edits', 'take_issue', 'checkpoint'));
 
 -- closed: the unit's PR was closed on GitHub without merging (daemon.sync_merges). Replaces the column CHECK (Postgres's default name); can run again.
 ALTER TABLE units DROP CONSTRAINT IF EXISTS units_state_check;
 ALTER TABLE units ADD CONSTRAINT units_state_check CHECK (state IN ('pending', 'running', 'waiting', 'pr', 'merged', 'closed', 'failed', 'stopped'));
+
+-- What the developer told a task (cfl tell): trusted, unlike the task's text. The model steps read every note;
+-- a running Claude step gets a new one live, at its next tool call (steer.py). step_id: the run that got it first.
+CREATE TABLE IF NOT EXISTS notes (
+    id            bigserial PRIMARY KEY,
+    task_id       text NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    text          text NOT NULL,
+    by_who        text NOT NULL,
+    step_id       bigint REFERENCES steps (id) ON DELETE SET NULL,
+    delivered_at  timestamptz,
+    live          boolean NOT NULL DEFAULT false  -- reached a step while it ran
+);
+CREATE INDEX IF NOT EXISTS notes_task ON notes (task_id);
 
 -- The dashboard's push (dashboard.ChangeFeed LISTENs on cfl_changed): every write to what its pages show NOTIFYs
 -- '<schema>.<table>'. Row-level, so an UPDATE that matches no row (store.set_state when nothing changed) sends
@@ -170,5 +185,6 @@ CREATE OR REPLACE TRIGGER units_changed AFTER INSERT OR UPDATE OR DELETE ON unit
 CREATE OR REPLACE TRIGGER steps_changed AFTER INSERT OR UPDATE OR DELETE ON steps FOR EACH ROW EXECUTE FUNCTION cfl_notify_changed();
 CREATE OR REPLACE TRIGGER decisions_changed AFTER INSERT OR UPDATE OR DELETE ON decisions FOR EACH ROW EXECUTE FUNCTION cfl_notify_changed();
 CREATE OR REPLACE TRIGGER events_changed AFTER INSERT OR UPDATE OR DELETE ON events FOR EACH ROW EXECUTE FUNCTION cfl_notify_changed();
+CREATE OR REPLACE TRIGGER notes_changed AFTER INSERT OR UPDATE OR DELETE ON notes FOR EACH ROW EXECUTE FUNCTION cfl_notify_changed();
 CREATE OR REPLACE TRIGGER config_changed AFTER INSERT OR UPDATE OR DELETE ON config FOR EACH ROW EXECUTE FUNCTION cfl_notify_changed();
 
