@@ -87,7 +87,9 @@ cfl try
 3. **Nothing.**
 
 It shows what it will do before it does it. `cfl try --yes` is the demo without asking, and
-`cfl try --repo R --task "..."` is option 2 without asking.
+`cfl try --repo R --task "..."` is option 2 without asking. Done with the demo? `cfl try --remove` takes its
+clone, worktrees and project back out (it asks first). The GitHub repo stays; it prints the
+`gh repo delete` command.
 
 ## Quick start
 
@@ -107,7 +109,7 @@ The dashboard is at http://127.0.0.1:7600.
 | Action | Command |
 |---|---|
 | Onboard a project | `cfl onboard [--project ID] [--root DIR] [--repo R]... [--name N] [--about TEXT] [--guide FILE] [--scaffold] [--yes] [--dry-run]` |
-| Try it | `cfl try` (asks) · `cfl try --yes` (the demo repo) · `cfl try --repo R --task TEXT` |
+| Try it | `cfl try` (asks) · `cfl try --yes` (the demo repo) · `cfl try --repo R --task TEXT` · `cfl try --remove` |
 | Start / stop / restart | `cfl up` · `cfl down` · `cfl restart` (waits for running steps, then down and up) |
 | Check the machine, a repo | `cfl doctor` · `cfl doctor --repo PATH` |
 | Tasks (ID: the id or the short name) | `cfl add "text" [--project ID] [--pipeline plan,develop] [--explore]` · `cfl status [-s open] [-p PROJECT] [--json]` · `cfl status ID` · `cfl rename ID NAME` · `cfl tell ID TEXT` · `cfl skip ID STEP…` · `cfl unskip ID STEP…` · `cfl hold ID STEP…` · `cfl unhold ID` · `cfl redo ID STEP [--note T]` · `cfl add-step ID STEP [--after S]` · `cfl attach ID [explore|plan|develop] [--explore]` · `cfl ask ID QUESTION` · `cfl decisions [N]` · `cfl answer N TEXT` · `cfl retry ID` · `cfl accept ID --reason TEXT` · `cfl pause ID` · `cfl resume ID` · `cfl stop ID` · `cfl close ID --reason TEXT` |

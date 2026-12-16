@@ -10,6 +10,9 @@
    (~/.code-factory/overrides/<name>/), never into the repo, so the factory can open a PR there.
 3. Nothing: nothing is made or written.
 
+`cfl try --remove` takes the demo back out: the clone, its tasks' worktrees and [projects.try], once the
+project has no open task. It never deletes the GitHub repo: it prints the command for that.
+
 Choosing 1 or 2 is the consent to what it makes. `--yes` is 1 without asking, `--repo R --task TEXT` is 2
 without asking, and with no terminal to ask in and neither, it refuses.
 """
@@ -20,7 +23,9 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from cfl import config, db, factory_md, onboard, paths, projects, store
+import psycopg
+
+from cfl import config, db, factory_md, onboard, paths, projects, store, workspace
 
 PROJECT = "try"
 REPO = "splitbill-try"
@@ -113,9 +118,59 @@ def demo(owner: str, start: Callable[[], int], out=print, sh=subprocess.run) -> 
         watch(task_id)
         + "\nMore to try:\n"
         + "".join(f'  cfl add --project {PROJECT} "{text}"\n' for text in NEXT)
-        + f"\nDone with it? Delete {owner}/{REPO} on GitHub, {onboard.home_short(root())}/, and the\n"
-        f"[projects.{PROJECT}] table in {onboard.home_short(config.file_path())}."
+        + f"\nDone with it? `cfl try --remove` takes it back out (then `gh repo delete {owner}/{REPO}`)."
     )
+    return 0
+
+
+# --remove ----------------------------------------------------------------------------------------------
+
+OPEN = ("new", "ready", "running", "waiting", "paused")
+
+
+def remove(out=print, sh=subprocess.run, ask: Ask = None) -> int:
+    """`cfl try --remove`: the clone, the try tasks' worktrees and [projects.try], once no try task is open.
+    The tasks stay in the history. The GitHub repo is the person's to delete: it prints the command."""
+    try:
+        with db.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, coalesce(name, id), state FROM tasks WHERE project = %s ORDER BY created_at", (PROJECT,)
+            ).fetchall()
+    except psycopg.OperationalError as error:
+        raise Refused("the state isn't running, so it can't check the try project has no open task: `cfl up` first") from error
+    still = [f"{name} ({task_id}, {state})" for task_id, name, state in rows if state in OPEN]
+    if still:
+        raise Refused(
+            f"the {PROJECT} project has open tasks: {'; '.join(still)}. Stop or finish them first"
+            " (`cfl stop ID`, or answer what they wait for), then `cfl try --remove` again"
+        )
+    config_file = config.file_path()
+    text = config_file.read_text() if config_file.is_file() else ""
+    in_config = any(re.match(rf"\s*\[projects\.{PROJECT}\]\s*(#.*)?$", line) for line in text.splitlines())
+    folders = [f for f in (root(), *(workspace.task_dir(task_id) for task_id, _, _ in rows)) if f.is_dir()]
+    if not in_config and not folders:
+        out(f"Nothing to remove: no [projects.{PROJECT}] in {onboard.home_short(config_file)} and no {onboard.home_short(root())}/.")
+        return 0
+    out("This removes:")
+    for folder in folders:
+        out(f"  {onboard.home_short(folder)}/")
+    if in_config:
+        out(f"  the [projects.{PROJECT}] table in {onboard.home_short(config_file)}")
+    out(f"The {len(rows)} try task(s) stay in the history.")
+    if ask is not None and ask("Remove them? [y/N] ").strip().lower() not in ("y", "yes"):
+        out("Nothing was removed.")
+        return 0
+    for folder in folders:
+        shutil.rmtree(folder)
+    if in_config:
+        kept = onboard.merge_settings(text, "", managed=(f"projects.{PROJECT}",)).rstrip()
+        config_file.write_text(kept + "\n" if kept else "")
+        config.load_file(config_file)
+    try:
+        owner = login(sh)
+    except Refused:
+        owner = "<you>"
+    out(f"Removed. The repo on GitHub is still there; to delete it: gh repo delete {owner}/{REPO}")
     return 0
 
 
