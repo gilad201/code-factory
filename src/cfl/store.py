@@ -530,11 +530,12 @@ def _pr_human_review_question(conn: psycopg.Connection, step_id: int) -> tuple[s
             f"The factory left {len(edits)} edit(s) to decision paths for you on {output.get('pr_url')}"
             f" (still a draft): {listed}"
             " Apply them on the PR's branch, mark it ready, and approve and merge it on GitHub;"
-            " answer approved when done, or say what's wrong. The factory never merges."
+            " answer approved when done, or say what's wrong and develop fixes it. The factory never merges."
         )
         return question, json.dumps({"operator_edits": [e["path"] for e in edits]})
     question = (
-        f"{output.get('pr_url')} is ready for review. Review, approve and merge it on GitHub, or say what's wrong."
+        f"{output.get('pr_url')} is ready for review. Review, approve and merge it on GitHub, or say what's wrong"
+        " and develop fixes it on the same PR."
         " The factory never merges."
     )
     return question, None

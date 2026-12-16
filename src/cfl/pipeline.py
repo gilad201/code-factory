@@ -15,7 +15,8 @@ instruction for the next steps).
 
 Gates ask a person: after `plan` (plan_approval), after `ready` (pr_human_review: the PR is ready for a
 person to review and merge, or the plan left edits to decision paths for the operator and the PR stays a
-draft), before `post` (post_review), and after the develop/review loop's last round (review_dispute). A
+draft; an answer other than approved is what's wrong, and the unit gets a new develop round with it, which
+pushes to the same PR and asks again), before `post` (post_review), and after the develop/review loop's last round (review_dispute). A
 develop run that changes nothing and asks is answered once
 per round: a run that again changes nothing after that goes on, it does not ask again. A develop run that left
 `.claude/` changes asks `claude_edits`: `apply` runs develop once more in the round to write them (no model),
@@ -491,9 +492,14 @@ def _after_gate(snap: Snapshot, step: str, run: Run) -> Action | None:
                 return Start("plan", run.unit_id, run.round + 1)  # a retry: a new plan, with its own approval
             return Fail("plan rejected")
         return Start("plan", run.unit_id, run.round + 1)  # an edit: re-plan with it
-    # pr_human_review: any answer moves on. The factory never pushes to a ready PR: what a person says is
-    # wrong is for the learn step.
-    return None
+    # pr_human_review: approved moves on (the person merges on GitHub). Anything else is what's wrong: the unit
+    # gets a new develop round with it (ops.answer gives develop the words as a note), then review, checks and
+    # pr push to the same PR, ready runs again and asks again. Without a develop step it moves on.
+    if decision.answer is None or decision.answer == "approved" or "develop" not in snap.task.pipeline:
+        return None
+    if any(r.step == "develop" and r.unit_id == run.unit_id and r.round > run.round for r in snap.runs):
+        return None  # the rework round started; its own ready asks again
+    return Start("develop", run.unit_id, _round(snap, "develop", run.unit_id) + 1)
 
 
 def needs_person(output: dict) -> bool:

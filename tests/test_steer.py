@@ -215,6 +215,24 @@ def test_redo_marks_the_step_closes_what_it_replaces_and_keeps_the_note(conn):
 
 
 @pytest.mark.pg
+def test_redo_opens_a_done_task_whose_pr_is_still_open_and_not_a_merged_one(conn):
+    task_id = store.add_task(conn, "x", kind="bug", pipeline=["develop", "pr", "ready", "learn"])
+    unit = conn.execute(
+        "INSERT INTO units (task_id, repo, state, pr_url) VALUES (%s, 'acme/calc', 'pr', %s) RETURNING id",
+        (task_id, "https://github.com/acme/calc/pull/5"),
+    ).fetchone()[0]
+    conn.execute("INSERT INTO steps (task_id, unit_id, step, state) VALUES (%s, %s, 'develop', 'finished')", (task_id, unit))
+    store.set_state(conn, task_id, "done", None)
+    ops.redo(conn, task_id, "develop", "merge main and fix the conflict")
+    assert conn.execute("SELECT state FROM tasks WHERE id = %s", (task_id,)).fetchone()[0] == "ready"
+    assert [n["text"] for n in ops.task(conn, task_id)["notes"]] == ["merge main and fix the conflict"]
+    store.set_state(conn, task_id, "done", None)
+    conn.execute("UPDATE units SET state = 'merged' WHERE id = %s", (unit,))
+    with pytest.raises(ops.Refused, match="can't redo a step of a task that is done"):
+        ops.redo(conn, task_id, "develop")
+
+
+@pytest.mark.pg
 def test_add_step_puts_it_after_the_step_named_or_where_its_kind_has_it(conn):
     task_id = store.add_task(conn, "x", kind="bug", pipeline=["plan", "develop", "checks", "pr"])
     assert ops.add_step(conn, task_id, "review")["pipeline"] == ["plan", "develop", "review", "checks", "pr"]

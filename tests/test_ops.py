@@ -169,7 +169,20 @@ def test_a_pr_human_review_names_the_pr_and_takes_approved_or_whats_wrong(conn):
     data = conn.execute("SELECT data FROM events WHERE kind = 'decision_answered'").fetchone()[0]
     assert data["gate"] == "pr_human_review" and data["answer"] == "approved"
     assert ops.pr_human_review_answer("approve") == "approved"
+    assert ops.pr_human_review_answer("Merged.") == "approved" and ops.pr_human_review_answer("LGTM") == "approved"
     assert ops.pr_human_review_answer("the migration is wrong") == "the migration is wrong"
+    assert ops.task(conn, task_id)["notes"] == [], "approved is no note"
+
+
+def test_whats_wrong_with_a_ready_pr_reaches_develop_as_a_note(conn):
+    task_id = store.add_task(conn, "x", pipeline=["develop", "pr", "ready"])
+    step = conn.execute(
+        "INSERT INTO steps (task_id, step, state, output) VALUES (%s, 'ready', 'finished', '{}') RETURNING id", (task_id,)
+    ).fetchone()[0]
+    store.set_state(conn, task_id, "waiting", "decision: pr_human_review")
+    decision_id = store.ask(conn, task_id, "pr_human_review", step, None)
+    assert ops.answer(conn, decision_id, "has conflicts")["continues"]
+    assert [n["text"] for n in ops.task(conn, task_id)["notes"]] == ["What's wrong with the PR, from its review: has conflicts"]
 
 def test_a_review_dispute_carries_develops_reply_from_its_round(conn):
     task_id = store.add_task(conn, "x", pipeline=["develop", "review"])

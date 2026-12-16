@@ -239,7 +239,8 @@ flowchart TD
     pr -->|"feature, bug"| ready["ready: marked ready for review"]
     pr -->|"chore"| learn["learn"]
     ready --> pr_human_review{"pr_human_review: approved, or what is wrong"}
-    pr_human_review --> learn
+    pr_human_review -->|"approved"| learn
+    pr_human_review -->|"what is wrong"| develop
     develop -.->|"cfl hold: after any step you name"| checkpoint{"checkpoint: continue, skip a step, or a note"}
     checkpoint -.-> review
     learn --> finish["done: you merge on GitHub, the factory never merges"]
@@ -294,7 +295,9 @@ cfl close <id> --reason <why>                            # a failed or paused ta
 - **`claude_edits`:** develop wanted to change `.claude/`, which it can't write. `apply` makes the
   edits, `ignore` drops them.
 - **`pr_human_review`:** the PR is ready. Review, approve and merge it on GitHub, then answer
-  `approved`, or say what is wrong (the learn step takes it).
+  `approved` (or `merged`, `lgtm`), or say what is wrong ("it has conflicts", "the migration is wrong"): develop
+  gets a new round with your words, review, checks and pr push the fix to the same PR, and it asks you again.
+  A task that already finished with its PR still open opens again with `cfl redo ID develop --note TEXT`.
 - **`post_review`:** `post` puts the review on the PR under your login. `drop` throws it away.
   `edit: <the review>` posts your text instead.
 - **Checks that fail for a reason you accept** (an upgrade that must change the lockfile, a diff that is

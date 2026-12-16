@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Saying what's wrong with a ready PR (`pr_human_review`, anything but approved) sends it back to develop with
+  your words, as you'd expect: review, checks and pr push the fix to the same PR, and it asks you again. It used
+  to close the task as done and drop the answer. A conflict the recheck found with the moved base is resolved in
+  that develop round. `cfl redo ID develop` also opens a done task whose PR is still open.
+
 ### Added
 
 - `cfl --version`.
