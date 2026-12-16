@@ -287,6 +287,18 @@ def test_status_json_has_the_tasks_and_the_daemon_and_keeps_the_filters(state, c
 
 
 @pytest.mark.pg
+def test_a_done_task_is_at_its_last_step_even_after_a_rework_round(state, capsys):
+    task_id = store.add_task(state, "reworked", repos=["acme/api"])
+    state.execute("UPDATE tasks SET pipeline = %s WHERE id = %s", (["develop", "pr", "ready", "learn"], task_id))
+    for step in ("classify", "develop", "pr", "ready", "learn", "develop", "pr", "ready"):
+        state.execute("INSERT INTO steps (task_id, step, state) VALUES (%s, %s, 'finished')", (task_id, step))
+    assert ops.task(state, task_id)["task"]["position"] == "4/5 ready", "open: where it is"
+    store.set_state(state, task_id, "done", None)
+    assert ops.task(state, task_id)["task"]["position"] == "5/5 learn"
+    assert "5/5 learn" in shown(capsys)
+
+
+@pytest.mark.pg
 def test_status_shows_where_each_task_is_in_its_pipeline(state, capsys):
     task_id = store.add_task(state, "fix the split", repos=["acme/api"])
     state.execute("UPDATE tasks SET pipeline = %s WHERE id = %s", (["plan", "develop", "review", "pr"], task_id))
