@@ -1,6 +1,6 @@
 [project]
 name = "factory-floor"
-version = "0.2.1"
+version = "0.3.0"
 description = "A local code factory: AI agents plan, code, review and open draft PRs across your repos, and stop wherever a person should decide"
 readme = "README.md"
 license = "Apache-2.0"
