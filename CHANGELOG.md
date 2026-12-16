@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The board says only `safe to restart: no` while steps run; what runs is in its tooltip, so the factory's
+  state keeps to its two rows.
+
 ## [0.2.1] - 2026-12-16
 
 ### Changed

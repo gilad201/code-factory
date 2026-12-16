@@ -1275,7 +1275,7 @@ def test_the_dashboard_serves_every_page_from_a_real_state(conn, server):
     assert "waits for you to approve the plan" in pages["/"] and "develop" in pages["/"]
     assert 'aria-label="develop: ' in pages["/"].split('id="line"')[1], "the running step's station is lit"
     assert "running - develop" in pages[f"/task/{running}"]
-    assert "safe to restart: no, running:" in pages["/"]
+    assert 'title="safe to restart: no, running:' in pages["/"] and ">safe to restart: no</span>" in pages["/"], "short, the rest in its title"
     conn.execute("UPDATE steps SET state = 'finished' WHERE state = 'running'")
     assert "safe to restart: yes" in get(server, "/").read().decode()
     assert "classify" in pages[f"/task/{running}"] and "claude-haiku-5-5" in pages[f"/task/{running}"]
