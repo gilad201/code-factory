@@ -62,7 +62,7 @@ def up(_: argparse.Namespace) -> int:
             )
         pidfile().write_text(str(child.pid))
     print(f"cfl: daemon running (pid {_daemon_pid()}, log {paths.home() / 'daemon.log'})")
-    print(f"cfl: dashboard on http://{paths.DASHBOARD_HOST}:{paths.dashboard_port()} (read-only except answering decisions, retrying, pausing, resuming or stopping tasks, running a claim now, and Tick now)")
+    print(f"cfl: dashboard on http://{paths.DASHBOARD_HOST}:{paths.dashboard_port()} (read-only except answering decisions; retrying, pausing, resuming, stopping or steering tasks (redo, ask, add a step); running a claim now; and Tick now)")
     return 0
 
 

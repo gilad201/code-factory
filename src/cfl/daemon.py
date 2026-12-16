@@ -9,7 +9,8 @@ The daemon also serves the dashboard on 127.0.0.1:7600 (dashboard.py) and pushes
 each tick, over /events): its main page shows what runs now (safe
 to restart, the tick, the claims), what needs the developer and what is up next; /history lists what ended and
 /claims lists the claims. It is read-only except answering a
-decision, retrying, pausing, resuming or stopping a task, running a claim now, and asking for a tick now
+decision; retrying, pausing, resuming, stopping or steering a task (redo a step, ask it a question, add a
+step); running a claim now; and asking for a tick now
 (which wakes this loop; one tick runs at a time); starts `cfl explain` and, when notify.enabled, `cfl notify` for each new decision; and syncs each task's Linear issue beside the
 pipeline (sync_linear).
 It also starts `cfl claim --due` (inputs.py) when a registered claim's timer is due or a run was requested
