@@ -1078,7 +1078,7 @@ def plant(status: dict, running: dict, restart_text: str, tick: dict | None, cla
     return (
         f'<div class="plant-panel" id="factory"><div class="plant-main">{state}'
         f'<span class="num">{steps} of {esc(running["slots_total"])} slots</span>{tick_line(tick, csrf)}</div>'
-        f'<div class="plant-more"><span title="{esc(restart_text)}">{esc(restart_text.partition(" (")[0])}</span>'
+        f'<div class="plant-more"><span title="{esc(restart_text)}">{esc(restart_text.partition(" (")[0].partition(",")[0])}</span>'
         f"{claims_line(claims, paused)}{cost}</div></div>"
     )
 

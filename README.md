@@ -28,6 +28,14 @@ task → classify → plan → (you approve) → develop ⇄ review → checks �
   automatic, with a dashboard and an MCP so your own Claude can operate it for you.
 - **It learns.** What you tell it on tasks becomes reviewed docs in the repo, read by every later run.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/board-dark.png">
+  <img src="docs/board.png" alt="The dashboard's board: the next decision for you in front, the rest queued behind it, what finished today, and the line, each task a lane of its steps with the one it is at lit">
+</picture>
+
+*The dashboard: what needs you first, then every task as a lane of its steps. The tasks are made up
+([docs/design/screenshots.py](docs/design/screenshots.py) renders them).*
+
 **Start here: [docs/SETUP.md](docs/SETUP.md)**, the walkthrough from install to your first PR. To try it
 on something safe first, fork [factory-demo](https://github.com/gilad201/factory-demo): a small repo
 with a real bug and a missing feature, and a FACTORY.md ready to go.
