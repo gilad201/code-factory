@@ -198,6 +198,17 @@ DECISION_KINDS = {
     "checkpoint": ("Stopped where you asked: go on, skip or tell", "checkpoint"),
 }
 DECISION_LABELS = {kind: label for kind, (label, _) in DECISION_KINDS.items()}
+# what a lane waiting on a decision of each kind says: "waits for you to ..." (pr_human_review names its PR)
+WAITS_FOR = {
+    "plan_approval": "approve the plan",
+    "question": "answer its question",
+    "review_dispute": "settle a review dispute",
+    "pr_human_review": "review and merge the PR",
+    "post_review": "confirm the review to post",
+    "claude_edits": "decide on the .claude/ edits",
+    "take_issue": "take the Linear issue or leave it",
+    "checkpoint": "go on, skip or tell (it stopped where you asked)",
+}
 DECISION_NOTES = {kind: note for kind, (_, note) in DECISION_KINDS.items()}
 STEP_LAMPS = {"finished": "done", "running": "run", "failed": "fail", "lost": "fail", "killed": "off", "pending": "off"}
 STATIONS = ("explore", "plan", "develop", "review", "checks", "pr", "ready", "learn")  # the line's usual order
@@ -767,17 +778,39 @@ def lane_cells(task: dict, states: dict[str, str], columns: list[str], paused: b
     return "".join(cells)
 
 
+def decision_pr(d: dict) -> str | None:
+    """The PR a pr_human_review decision is about, when it is a GitHub PR URL."""
+    output = d.get("step_output") if isinstance(d.get("step_output"), dict) else {}
+    pr = output.get("pr_url") if d.get("kind") == "pr_human_review" else None
+    return str(pr) if pr and ops.PR_URL.fullmatch(str(pr)) else None
+
+
+def waits_for(d: dict) -> str:
+    """What a task waiting on decision `d` waits for, as HTML: 'waits for you to merge repo #6'."""
+    if pr := decision_pr(d):
+        return f"waits for you to merge {pr_link(pr)}"
+    return f"waits for you to {esc(WAITS_FOR.get(d.get('kind'), 'answer a decision'))}"
+
+
 def lane(
-    task: dict, states: dict[str, str], columns: list[str], paused: bool, run: dict | None = None, several: bool = False
+    task: dict,
+    states: dict[str, str],
+    columns: list[str],
+    paused: bool,
+    run: dict | None = None,
+    several: bool = False,
+    waiting: dict | None = None,
 ) -> str:
     """One task's row on the line: its name, title and what it is doing (for a running step its model, round,
-    repo and last log line), then its stations."""
+    repo and last log line; for one that waits on you, what for), then its stations."""
     group = group_of(task)
     cls = {"you": ' class="you"', "fail": ' class="fail"'}.get(group, "")
     project = f'<span class="tag">{esc(task.get("project") or "?")}</span>' if several else ""
     why = esc(task.get("reason")) if group == "fail" and task.get("reason") else esc(task_label(task, paused))
     position = fmt_position(task.get("position"))
-    if position and group != "fail":
+    if group == "you" and waiting:
+        why = waits_for(waiting)
+    elif position and group != "fail":
         why = f"{esc(position)}, {why}"
     tail = ""
     if run:
@@ -802,6 +835,14 @@ def line_table(rows_html: str, columns: list[str], with_names: bool = True) -> s
     return f'<table class="line">{cols}<thead><tr>{first}{heads}</tr></thead><tbody>{rows_html}</tbody></table>'
 
 
+def short_line(text, chars: int = 120) -> str:
+    """The first sentence of `text`, cut to `chars`: a queue row's one line."""
+    first = str(text or "").strip().split("\n", 1)[0]
+    head, dot, _ = first.partition(". ")
+    first = head + "." if dot else first
+    return first if len(first) <= chars else first[: chars - 1].rstrip() + "…"
+
+
 def last_line(text) -> str:
     """The last line of a log tail that says something."""
     lines = [line.strip() for line in str(text or "").splitlines() if line.strip()]
@@ -809,7 +850,14 @@ def last_line(text) -> str:
 
 
 def the_line(
-    tasks: list[dict], steps: dict, paused: bool, live: dict, show: str | None, project: str | None, several: bool
+    tasks: list[dict],
+    steps: dict,
+    paused: bool,
+    live: dict,
+    show: str | None,
+    project: str | None,
+    several: bool,
+    waiting: dict | None = None,
 ) -> str:
     """Every open and failed task as a lane, grouped in the order you act on them, with filters."""
     counts = {key: sum(1 for t in tasks if group_of(t) == key) for key, _ in GROUPS}
@@ -853,7 +901,8 @@ def the_line(
                 continue
             rows.append(f'<tr class="group"><th colspan="{len(columns) + 1}" scope="colgroup">{esc(heading)}</th></tr>')
             rows += [
-                lane(t, steps.get(t["id"], {}), columns, paused, live.get(t["id"]), several) for t in members
+                lane(t, steps.get(t["id"], {}), columns, paused, live.get(t["id"]), several, (waiting or {}).get(t["id"]))
+                for t in members
             ]
         inner = f'<div class="scroll">{line_table("".join(rows), columns)}</div>'
     head = f"{by_project}{filters}" if tasks else ""
@@ -867,11 +916,10 @@ def desk_items(decisions: list[dict], failed: list[dict], prs, csrf: str | None,
     for d in decisions:
         age = age_since(d.get("created_at"), now)
         what = meaning_shown(d) or str(d.get("question") or "")[:QUESTION_CHARS]
-        output = d.get("step_output") if isinstance(d.get("step_output"), dict) else {}
-        pr = output.get("pr_url") if d.get("kind") == "pr_human_review" else None
+        pr = decision_pr(d)
         step = f"{d.get('step') or ''} {d.get('round') or ''}".strip()
         acts = decision_link(d.get("id"), "Answer", "btn btn-you")
-        if pr and ops.PR_URL.fullmatch(str(pr)):
+        if pr:
             acts += f' <a class="btn" href="{esc(pr)}">Open {esc(pr_short(pr))}</a>'
         acts += f' <a class="btn btn-quiet" href="/task/{esc(quote(str(d.get("task_id")), safe=""))}">Open the task</a>'
         items.append({
@@ -888,8 +936,8 @@ def desk_items(decisions: list[dict], failed: list[dict], prs, csrf: str | None,
             "row": (
                 f'<span class="ask">{decision_link(d.get("id"), DECISION_LABELS.get(d.get("kind"), d.get("kind")))}</span>'
                 f'<span class="age num">{esc(fmt_age(age))}</span>'
-                f'<span class="who">{esc(d.get("name") or d.get("task_id"))}: {esc(one_line(d.get("question"))[:QUESTION_CHARS])}'
-                f"{' ' + pr_link(pr) if pr else ''}</span>"
+                f'<span class="who">{esc(d.get("name") or d.get("task_id"))}: '
+                f"{f'{pr_link(pr)} is ready for review' if pr else esc(short_line(what))}</span>"
             ),
         })
     for t in failed:
@@ -1028,10 +1076,10 @@ def plant(status: dict, running: dict, restart_text: str, tick: dict | None, cla
     )
     cost = f'<a href="/costs">{money(status.get("cost_today_usd"))} today (notional)</a>'
     return (
-        f'<div class="plant-panel" id="factory">{state}'
-        f'<span class="num">{steps} of {esc(running["slots_total"])} slots</span>'
-        f'{tick_line(tick, csrf)}<span title="{esc(restart_text)}">{esc(restart_text.partition(" (")[0])}</span>'
-        f"{claims_line(claims, paused)}{cost}</div>"
+        f'<div class="plant-panel" id="factory"><div class="plant-main">{state}'
+        f'<span class="num">{steps} of {esc(running["slots_total"])} slots</span>{tick_line(tick, csrf)}</div>'
+        f'<div class="plant-more"><span title="{esc(restart_text)}">{esc(restart_text.partition(" (")[0])}</span>'
+        f"{claims_line(claims, paused)}{cost}</div></div>"
     )
 
 
@@ -1060,6 +1108,9 @@ def render_status(
     live = {s.get("task_id"): s for s in running["steps"] if s.get("step") != "linear"}
     items = desk_items(decisions or [], failed, prs or [], csrf, datetime.now(UTC))
     groups = [group_of(t) for t in on_line]
+    waiting: dict = {}
+    for d in decisions or []:
+        waiting.setdefault(d.get("task_id"), d)  # the oldest open decision of each task
     sentence = say_today(len(items), groups.count("run"), groups.count("wait"), len(board["finished"]), paused, len(on_line))
     halt = (
         f'<p class="halt">{lamp("paused")}The factory is paused: nothing new starts, running steps finish. '
@@ -1073,7 +1124,7 @@ def render_status(
         f"{plant(status, running, restart_text, tick, claims or [], csrf)}</div>{halt}"
         '<div class="board"><div class="stack">'
         f"{needs_you(items)}{finished_today(board['finished'])}</div>"
-        f'<div class="stack">{the_line(on_line, board["steps"], paused, live, show, project, several)}'
+        f'<div class="stack">{the_line(on_line, board["steps"], paused, live, show, project, several, waiting)}'
         f"{also_running(running.get('side') or [])}</div></div>"
     )
     return page("Board", body, active="tasks", live="tick", heading=False)
