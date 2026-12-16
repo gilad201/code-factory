@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Agent steps in `pipelines.yaml`: a step with `prompt: prompts/x.md` (and an optional `model:`) runs a model
+  with your prompt on the unit's change, read-only, like review: a security review, an accessibility pass, a
+  docs check. A blocking or should-fix finding fails it; `on_fail: continue` lists the findings on the PR
+  instead. See docs/pipelines.md.
+
 ### Fixed
 
 - A done task shows its last step (`8/8 learn`), not the ready step of a rework round that came after learn.

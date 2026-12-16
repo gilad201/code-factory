@@ -14,7 +14,18 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from cfl import agents, db, develop, factory_md, github_issues, projects, steer, wording, workspace
+from cfl import (
+    agent_step,
+    agents,
+    db,
+    develop,
+    factory_md,
+    github_issues,
+    projects,
+    steer,
+    wording,
+    workspace,
+)
 from cfl.pipeline import DEFAULT_PIPELINES
 from cfl.step_types import Context, Result
 
@@ -331,10 +342,15 @@ def _your_steps(ctx: Context) -> list[str]:
         out = _last(ctx, step)
         if out is None:
             continue
+        agent = "prompt" in out  # an agent step's (agent_step.py), else a command's (command_step.py)
         if out.get("skipped"):
             marks.append(f"- ⏭️ {step}: skipped ({out['skipped']})")
         elif out.get("passed"):
-            marks.append(f"- ✅ {step}: `{out.get('command')}`")
+            marks.append(f"- ✅ {step}: {out.get('summary')}" if agent else f"- ✅ {step}: `{out.get('command')}`")
+        elif agent:
+            found = [f for f in out.get("findings", []) if f.get("severity") != "nit"]
+            marks.append(f"- ⚠️ {step} found {len(found)} problem(s) and `on_fail: continue` let it through: {out.get('summary')}")
+            marks += [f"  - {agent_step.line(f)}" for f in found[: agent_step.FAILURES_SHOWN]]
         else:
             marks.append(f"- ⚠️ {step} failed (exit {out.get('exit_code')}) and `on_fail: continue` let it through: `{out.get('command')}`")
     return ["### Your steps", *marks, ""] if marks else []

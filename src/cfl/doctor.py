@@ -122,7 +122,14 @@ def _backends(run: Runner) -> list[Check]:
         file = config.load_file()
     except config.Invalid:
         return []  # _overrides reports a broken config.toml
-    used = sorted({agents.backend_of(str(v)) for k, v in file.items() if k.startswith("models.")} - {"claude"})
+    named = [str(v) for k, v in file.items() if k.startswith("models.")]
+    try:
+        from cfl import pipelines
+
+        named += [s.model for s in pipelines.load().steps.values() if s.model]  # your agent steps' models
+    except pipelines.Invalid:
+        pass  # _pipelines reports it
+    used = sorted({agents.backend_of(m) for m in named} - {"claude"})
     return [
         _command(run, backend, f"{os.environ.get(*agents.BINARIES[backend])} --version", INSTALL.get(backend, f"install {backend}"))
         for backend in used
