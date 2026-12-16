@@ -612,7 +612,10 @@ def settings(conn: psycopg.Connection, task_id: str | None = None) -> Settings:
     """The pipeline's settings, for one task: its project's own gates and limits.cycles win (config.for_task)."""
     gates_off = frozenset(g for g in ("plan_approval", "post_review") if not config.for_task(f"gates.{g}", conn, task_id))
     try:
-        yours = pipelines.load().unit_steps
+        loaded = pipelines.load()
+        yours, rework = loaded.unit_steps, loaded.rework_steps
     except pipelines.Invalid:
-        yours = frozenset()  # cfl doctor names the problem; a task naming one of the steps fails with it
-    return Settings(int(config.for_task("limits.cycles", conn, task_id)), gates_off, bool(config.get("linear.sync", conn)), yours)
+        yours = rework = frozenset()  # cfl doctor names the problem; a task naming one of the steps fails with it
+    return Settings(
+        int(config.for_task("limits.cycles", conn, task_id)), gates_off, bool(config.get("linear.sync", conn)), yours, rework
+    )

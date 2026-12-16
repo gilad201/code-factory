@@ -7,7 +7,8 @@
       security:
         run: semgrep --error --config auto {changed}
         timeout: 600               # seconds (default 1800)
-        on_fail: fail              # fail: the task fails (retry it); continue: noted on the PR, goes on
+        on_fail: fail              # fail: the task fails (fix or retry it); continue: noted on the PR, goes on;
+                                   # develop: develop fixes it in another round, as with failed checks
         repos: [acme/api]          # only these repos run it (default: every repo)
       a11y:
         prompt: prompts/a11y.md    # an agent step (agent_step.py): your prompt, read-only on the worktree
@@ -38,7 +39,7 @@ from cfl.pipeline import DEFAULT_PIPELINES, EXPLORE, UNIT_STEPS, pipeline_for
 BUILT_IN = frozenset({s for p in DEFAULT_PIPELINES.values() for s in p} | {EXPLORE})
 NAME = re.compile(r"[a-z][a-z0-9_-]{0,30}")
 STEP_KEYS = frozenset({"run", "prompt", "model", "timeout", "on_fail", "repos"})
-ON_FAIL = ("fail", "continue")
+ON_FAIL = ("fail", "continue", "develop")
 DEFAULT_TIMEOUT = 1800
 RESERVED = BUILT_IN | {"classify", "linear", "recheck"}
 
@@ -72,6 +73,11 @@ class Pipelines:
     @property
     def unit_steps(self) -> frozenset[str]:
         return frozenset(self.steps)
+
+    @property
+    def rework_steps(self) -> frozenset[str]:
+        """Yours with `on_fail: develop`: a failure gets another develop round, like failed checks."""
+        return frozenset(name for name, s in self.steps.items() if s.on_fail == "develop")
 
 
 def for_kind(kind: str, skip: tuple[str, ...] = (), only: tuple[str, ...] = ()) -> tuple[str, ...]:

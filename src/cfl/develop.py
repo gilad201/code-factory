@@ -1,7 +1,7 @@
 """develop: Sonnet makes the unit's change in its worktree, from the brief; the harness commits it.
 
 The brief is the approved plan's unit (or, with no plan, the task), plus on a
-later round the review's findings and the failed checks. Tools: read, edit, and only the repo's own
+later round the review's findings, the failed checks and your failed `on_fail: develop` steps. Tools: read, edit, and only the repo's own
 check commands in Bash (`dontAsk`: anything else is denied). Forbidden paths and the operator's are denied
 to Edit and Write.
 
@@ -35,7 +35,7 @@ from pathlib import Path
 
 import yaml
 
-from cfl import agents, config, factory_md, instructions, sessions, steer, wording, workspace
+from cfl import agents, config, factory_md, instructions, pipelines, sessions, steer, wording, workspace
 from cfl.step_types import Context, Result
 
 BASE_TOOLS = (
@@ -361,6 +361,8 @@ def brief(ctx: Context) -> dict:
                 "failures": checks["failures"],
                 "results": [r for r in checks["results"] if not r["ok"]],
             }
+        if failed := _failed_steps(ctx):
+            out["failed_steps"] = failed
         prev_pr = _last_output(ctx, "pr", ctx.round - 1)
         if prev_pr and prev_pr.get("conflict"):
             out["merge_conflict"] = {"base": prev_pr["base"], "files": prev_pr["files"]}
@@ -588,6 +590,22 @@ def _recheck_conflict(ctx: Context) -> dict | None:
     if not out or not out.get("conflict"):
         return None
     return {"base": out.get("base") or "main", "files": out.get("files") or []}
+
+
+def _failed_steps(ctx: Context) -> list[dict]:
+    """The developer's own steps with `on_fail: develop` that failed last round: what each found, to fix."""
+    try:
+        rework = pipelines.load().rework_steps
+    except pipelines.Invalid:
+        return []
+    found = []
+    for name in sorted(rework):
+        out = _last_output(ctx, name, ctx.round - 1)
+        if not out or out.get("passed", True):
+            continue
+        keep = ("command", "exit_code", "tail") if "command" in out else ("summary", "findings")
+        found.append({"step": name} | {k: out[k] for k in keep if out.get(k) not in (None, "", [])})
+    return found
 
 
 def _last_output(ctx: Context, step: str, rnd: int | None) -> dict | None:

@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `on_fail: develop` for your own steps in `pipelines.yaml` (#23): a failure goes back to develop with the
+  step's output (the command's last lines, or an agent step's findings), like failed checks, for up to
+  `limits.cycles` rounds; then the task fails and waits for you.
+
 ## [0.4.0] - 2026-12-16
 
 ### Added
