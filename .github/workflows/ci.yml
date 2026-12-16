@@ -22,6 +22,10 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13", "3.14"]  # requires-python's floor and the newest
     services:
       postgres:
         image: public.ecr.aws/docker/library/postgres:18  # Docker Hub's official image, mirrored: no anonymous pull limit
@@ -41,6 +45,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: ${{ matrix.python }}
       - run: git config --global user.name ci && git config --global user.email ci@example.invalid
       - run: uv sync
       - run: uv run pytest -q -rs

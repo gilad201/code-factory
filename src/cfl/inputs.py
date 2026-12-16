@@ -167,7 +167,7 @@ def _gh_login() -> str:
         done = subprocess.run(
             ["gh", "api", "user", "--jq", ".login"], capture_output=True, text=True, timeout=10, check=False
         )
-    except FileNotFoundError, subprocess.TimeoutExpired:
+    except (FileNotFoundError, subprocess.TimeoutExpired):
         return ""
     return done.stdout.strip() if done.returncode == 0 else ""
 

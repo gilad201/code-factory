@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Python 3.13 is supported: `requires-python` is now `>=3.13` (it was 3.14), and CI runs the tests on
+  both.
+
 ## [0.4.1] - 2026-12-16
 
 ### Added

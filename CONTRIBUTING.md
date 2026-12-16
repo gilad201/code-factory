@@ -20,8 +20,9 @@ Thanks for helping. Bug reports, FACTORY.md examples for new stacks, docs fixes 
 ## Development setup
 
 You need [uv](https://docs.astral.sh/uv/), git, and Postgres server binaries (`brew install postgresql@17`,
-`apt install postgresql`) or Docker. Python 3.14 is installed
-by uv.
+`apt install postgresql`) or Docker. Python 3.13 or newer; uv installs it if you
+don't have it. CI runs the tests on 3.13 and 3.14, so don't use syntax newer than 3.13 (ruff checks
+for it).
 
 ```sh
 uv sync
