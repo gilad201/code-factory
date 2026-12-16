@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:18
+        image: public.ecr.aws/docker/library/postgres:18  # Docker Hub's official image, mirrored: no anonymous pull limit
         env:
           POSTGRES_USER: cfl
           POSTGRES_PASSWORD: cfl

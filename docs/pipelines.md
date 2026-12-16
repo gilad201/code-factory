@@ -95,5 +95,6 @@ through the MCP.
 
 ## Not yet
 
-- Steps of yours that run once for the task (before or after the repos' steps).
-- A failed step of yours sending the work back to develop, the way failed checks do.
+- Steps that run once for the whole task, across its repos (an e2e suite over both, a notification with
+  every PR link). Planned as subtasks: a main task whose children each make one PR, with the main's own
+  steps after them. See docs/design/subtasks.md.
