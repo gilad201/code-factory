@@ -788,6 +788,29 @@ def test_the_board_says_the_day_in_one_sentence():
     assert say(0, 0, 2, 0, False, on_line=2) == "Nothing needs you. 2 tasks are starting."
 
 
+def test_a_waiting_lane_and_its_queue_row_say_what_for_in_a_line():
+    url = "https://github.com/acme/actions/pull/{}".format
+    question = "Approve PR #6 for merge? Approved means you merge it on GitHub. Describing a problem sends it back."
+    older = hostile_decision() | {"id": 5, "task_id": "t-5", "name": "older", "kind": "plan_approval",
+                                  "question": question, "explanation": None, "explanation_state": "failed"}  # fmt: skip
+    merge = hostile_decision() | {
+        "id": 6, "task_id": "t-1", "name": "percent-split", "kind": "pr_human_review", "question": question,
+        "created_at": "2026-11-23T10:00:00+00:00", "step_output": {"pr_url": url(6)},
+    }  # fmt: skip
+    html = dashboard.render_status(hostile_status(), hostile_running(), [older, merge])
+    then = section_of(html, "then", "finished")
+    assert f'percent-split: <a class="pr-link" href="{url(6)}" title="{url(6)}">actions #6</a> is ready for review' in then
+    assert question not in then, "one short line, not the whole question"
+    line = html.split('id="line"', 1)[1]
+    assert f'waits for you to merge <a class="pr-link" href="{url(6)}"' in line
+    assert "held: decision" not in line
+    assert dashboard.short_line(question) == "Approve PR #6 for merge? Approved means you merge it on GitHub."
+    assert dashboard.short_line("x" * 200).endswith("…") and len(dashboard.short_line("x" * 200)) == 120
+    plant = section_of(html, "factory", "needs-you")
+    assert plant.index('class="plant-main"') < plant.index("slots") < plant.index('class="plant-more"')
+    assert plant.index('class="plant-more"') < plant.index('href="/claims"') and "today (notional)" in plant
+
+
 def test_a_lane_lights_the_station_its_task_is_at():
     columns = dashboard.columns_for([["explore", "plan", "develop"], ["plan", "develop", "scan", "review"]])
     assert columns == ["explore", "plan", "develop", "scan", "review"], "your own step sits after the one before it"
@@ -1035,6 +1058,7 @@ def test_every_page_has_the_bar_its_tab_and_the_style_guides_lamps():
     for banned in ("url(", "@import", "@font-face", "src", "http"):
         assert banned not in style, banned
     assert set(dashboard.DECISION_LABELS) == set(dashboard.DECISION_NOTES) == set(store.QUESTIONS)
+    assert set(dashboard.WAITS_FOR) == set(store.QUESTIONS)
     assert dashboard.DECISION_LABELS["pr_human_review"] == "Approve and merge the PR on GitHub"
     for html in all_pages():
         assert not re.search("[\U0001F300-\U0001FAFF\u2600-\u27BF]", own(html).replace(XSS, "")), "no emoji: lamps"
@@ -1248,7 +1272,7 @@ def test_the_dashboard_serves_every_page_from_a_real_state(conn, server):
     assert "needs an answer" in pages["/"] and "busy task" in pages["/"]
     assert "long done" in pages["/history"] and "long done" in section_of(pages["/"], "finished", "line")
     assert "long done" not in pages["/"].split('id="line"')[1], "ended work isn't on the line"
-    assert "held: decision (plan_approval)" in pages["/"] and "develop" in pages["/"]
+    assert "waits for you to approve the plan" in pages["/"] and "develop" in pages["/"]
     assert 'aria-label="develop: ' in pages["/"].split('id="line"')[1], "the running step's station is lit"
     assert "running - develop" in pages[f"/task/{running}"]
     assert "safe to restart: no, running:" in pages["/"]

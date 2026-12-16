@@ -233,7 +233,11 @@ pre.log { margin: 0; padding: var(--s3); max-height: 24rem; overflow: auto; back
 /* the plant: the factory's own state, beside the day's sentence */
 .shift { justify-content: space-between; }
 .shift .lead { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s5); }
-.plant-panel { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); font-size: 0.8125rem; color: var(--ink-2); }
+.plant-panel { display: grid; justify-items: end; gap: var(--s2); font-size: 0.8125rem; color: var(--ink-2); }
+.plant-main, .plant-more { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--s2) var(--s4); }
+.plant-more { font-size: 0.75rem; color: var(--ink-3); }
+.plant-more a { color: var(--ink-3); }
+@media (max-width: 64rem) { .plant-panel { justify-items: start; } .plant-main, .plant-more { justify-content: flex-start; } }
 .plant-panel form { margin: 0; }
 .plant-panel a { color: var(--ink-2); }
 .halt { display: flex; align-items: center; gap: var(--s3); margin: 0 0 var(--s5); padding: var(--s3) var(--s4); border-radius: var(--r-panel);
