@@ -145,8 +145,10 @@ State is Postgres on `127.0.0.1:7601`. Where it runs is chosen on the first `cfl
 `state.postgres = "local"` or `"docker"` in config.toml picks one explicitly. Switching an existing
 install moves no data: the other provider starts empty. `cfl doctor` shows which one is in use.
 
-The dashboard is at http://127.0.0.1:7600: every
-task, its steps, its costs, and the decisions waiting for you, which you can answer there. The
+The dashboard is at http://127.0.0.1:7600. Its board puts the one thing that needs you now in front,
+the rest behind it, and every open task on a line of its steps, lit where it is; each task's page has its
+steps, costs and steering, and you can answer decisions there. Its look follows
+[docs/design/style-guide.md](design/style-guide.md). The
 daemon's log is `~/.code-factory/daemon.log`. `cfl down` stops it and keeps the data.
 
 ## 4. Connect your Claude
@@ -263,7 +265,7 @@ pr-review is review, then post.
 | `watch(id)` | follow a running step's live log |
 | `decisions()` | see everything waiting for you, explained |
 | `costs(period)` | see what runs cost (notional on a subscription) |
-| dashboard `/` | see what runs now, what needs you, and what's up next |
+| dashboard `/` | the board: the next thing for you and the rest behind it, every open task on the line at the step it's at, and what finished today |
 | dashboard `/history` | list every ended task by state, with merged and closed PRs |
 | dashboard `/prs` | see every open PR the factory opened, and whether it passes with the latest base |
 | dashboard `/decisions` | see open decisions; answer each at `/decision/<id>` |

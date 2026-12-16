@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board - cfl</title>
+<link rel="stylesheet" href="../../src/cfl/static/dashboard.css">
+</head><body>
+<!-- A mockup of the main page with sample data, built from docs/design/style-guide.md. Not served by the daemon. -->
+<header class="bar">
+  <a class="brand" href="#"><span class="lamp lamp-run" aria-hidden="true"></span>cfl</a>
+  <nav class="places" aria-label="Places">
+    <a href="#" aria-current="page">Board <span class="count" title="4 things need you">4</span></a>
+    <a href="#">History</a><a href="#">Pull requests</a><a href="#">Claims</a><a href="#">Costs</a>
+  </nav>
+  <div class="plant">
+    <span class="state state-run"><span class="lamp lamp-run" aria-hidden="true"></span>Running</span>
+    <span class="num">2 of 10 slots</span>
+    <span class="quiet num">next tick 7s</span>
+    <button class="btn btn-small btn-quiet" type="button">Tick now</button>
+    <span class="themes"><a href="#" data-set="light">Light</a><a href="#" data-set="dark">Dark</a><a href="#" data-set="auto" aria-current="true">Auto</a></span>
+  </div>
+</header>
+
+<main>
+  <div class="shift">
+    <h1>Today</h1>
+    <p class="say"><b>4 things need you.</b> 2 tasks are working and 2 are starting. 5 finished today.</p>
+  </div>
+
+  <div class="board">
+    <!-- the desk -->
+    <div class="stack">
+      <section aria-labelledby="next-h">
+        <div class="front">
+          <div class="kind"><span class="lamp lamp-you" aria-hidden="true"></span>Next for you · waiting 9m</div>
+          <h2 id="next-h">Approve the plan</h2><a class="subject" href="#">accept-comma-amounts</a>
+          <p class="what">Change the amount parser to accept 1,234.50 and reject 1,23. Three files in <code>splitbill/parse.py</code> and its tests; six new tests.</p>
+          <div class="meta"><span class="tag">t-22752f</span><span class="tag">splitbill-try</span><span>explored first, 3 options, it took the one you'd pick</span></div>
+          <div class="acts">
+            <a class="btn btn-you" href="#">Read the plan</a>
+            <a class="btn" href="#">Approve</a>
+            <a class="btn btn-quiet" href="#">Ask it something</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="then-h">
+        <header><h2 id="then-h">Then</h2><span class="quiet">oldest first</span></header>
+        <ul class="queue">
+          <li><span class="lamp lamp-fail" aria-label="failed"></span>
+            <a class="row" href="#"><span class="ask">Retry rate-limit-login</span></a><span class="age num">25m</span>
+            <span class="who">Checks failed: 2 tests in test_lockout.py. It keeps the branch.</span></li>
+          <li><span class="lamp lamp-you" aria-label="needs you"></span>
+            <a class="row" href="#"><span class="ask">Merge PR #4 on GitHub</span></a><span class="age num">1h 4m</span>
+            <span class="who">json-flag · review passed, checks green</span></li>
+          <li><span class="lamp lamp-you" aria-label="needs you"></span>
+            <a class="row" href="#"><span class="ask">Go on after explore?</span></a><span class="age num">2m</span>
+            <span class="who">csv-export · you asked it to stop here</span></li>
+        </ul>
+      </section>
+
+      <section class="panel" aria-labelledby="done-h">
+        <header><h2 id="done-h">Finished today</h2><span class="quiet num">$2.84 notional</span></header>
+        <ul class="shipped">
+          <li><span class="lamp lamp-done" aria-label="done"></span><span class="what"><a href="#" class="mono">currency-symbols</a> <span class="title">PR #2 merged</span></span><span class="money num">$0.61</span></li>
+          <li><span class="lamp lamp-done" aria-label="done"></span><span class="what"><a href="#" class="mono">fix-rounding</a> <span class="title">PR #7 merged</span></span><span class="money num">$0.92</span></li>
+          <li><span class="lamp lamp-done" aria-label="done"></span><span class="what"><a href="#" class="mono">readme-install</a> <span class="title">PR #6 merged</span></span><span class="money num">$0.18</span></li>
+          <li><span class="lamp lamp-done" aria-label="done"></span><span class="what"><a href="#" class="mono">review #31</a> <span class="title">review posted</span></span><span class="money num">$0.44</span></li>
+          <li><span class="lamp lamp-done" aria-label="done"></span><span class="what"><a href="#" class="mono">trim-whitespace</a> <span class="title">PR #5 merged</span></span><span class="money num">$0.69</span></li>
+        </ul>
+      </section>
+    </div>
+
+    <!-- the line -->
+    <section class="panel" aria-labelledby="line-h">
+      <header><h2 id="line-h">The line</h2>
+        <nav class="filters" aria-label="Show">
+          <strong>All <span class="n">8</span></strong><a href="#">Needs you <span class="n">3</span></a><a href="#">Working <span class="n">2</span></a><a href="#">Starting <span class="n">2</span></a><a href="#">Stopped <span class="n">1</span></a>
+        </nav>
+      </header>
+      <table class="line"><colgroup><col style="width:36%"><col span="7"></colgroup>
+        <thead><tr><th class="lane-head" scope="col"><span class="sr">Task</span></th>
+          <th scope="col">explore</th><th scope="col">plan</th><th scope="col">develop</th><th scope="col">review</th><th scope="col">checks</th><th scope="col">pr</th><th scope="col">ready</th></tr></thead>
+        <tbody>
+          <tr class="group"><th colspan="8" scope="colgroup">Waiting for you</th></tr>
+          <tr class="you">
+            <th scope="row"><a class="name" href="#">accept-comma-amounts</a><span class="title">Accept amounts like 1,234.50</span></th>
+            <td><div class="station first passed"><span class="lamp lamp-done" aria-label="explore done"></span></div></td>
+            <td><div class="station at-you"><span class="lamp lamp-you" aria-label="plan waits for you"></span><span class="note">approve</span></div></td>
+            <td><div class="station"><span class="lamp lamp-off"></span></div></td>
+            <td><div class="station"><span class="lamp lamp-off"></span></div></td>
+            <td><div class="station"><span class="lamp lamp-off"></span></div></td>
+            <td><div class="station"><span class="lamp lamp-off"></span></div></td>
+            <td><div class="station last"><span class="lamp lamp-off"></span></div></td>
+          </tr>
+          <tr class="you">
+            <th scope="row"><a class="name" href="#">json-flag</a><span class="title">Add --json to the summary command</span></th>
+            <td><div class="station absent"></div></td>
+            <td><div class="station first passed"><span class="lamp lamp-done"></span></div></td>
+            <td><div class="station passed"><span class="lamp lamp-done"></span></div></td>
+            <td><div class="station passed"><span class="lamp lamp-done"></span></div></td>
+            <td><div class="station passed"><span class="lamp lamp-done"></span></div></td>
+            <td><div class="station passed"><span class="lamp lamp-done"></span></div></td>
+            <td><div class="station last at-you"><span class="lamp lamp-you" aria-label="ready: merge it"></span><span class="note">merge #4</span></div></td>
+          </tr>
+          <tr class="you">
+            <th scope="row"><a class="name" href="#">csv-export</a><span class="title">Export a group's expenses as CSV</span></th>
+            <td><div class="station first at-you"><span class="lamp lamp-you"></span><span class="note">checkpoint</span></div></td>
+            <td><div class="station"><span class="lamp lamp-off"></span></div></td>
+            <td><div class="station"><span class="lamp lamp-off"></span></div></td>
+            <td><div class="station"><span class="lamp lamp-off"></span></div></td>
+            <td><div class="station"><span class="lamp lamp-off"></span></div></td>
+            <td><div class="station"><span class="lamp lamp-off"></span></div></td>
+            <td><div class="station last"><span class="lamp lamp-off"></span></div></td>
+          </tr>
+
+          <tr class="group"><th colspan="8" scope="colgroup">Working</th></tr>
+          <tr>
+            <th scope="row"><a class="name" href="#">dark-mode-toggle</a><span class="title">Remember the theme between visits</span><span class="why">opus · round 1</span></th>
+            <td><div class="station absent"></div></td>
+            <td><div class="station first passed"><span class="lamp lamp-done"></span></div></td>
+            <td><div class="station at-run"><span class="lamp lamp-run" aria-label="develop running"></span><span class="note num">4m</span></div></td>
+            <td><div class="station"><span class="lamp lamp-off"></span></div></td>
+            <td><div class="station"><span class="lamp lamp-off"></span></div></td>
+            <td><div class="station"><span class="lamp lamp-off"></span></div></td>
+            <td><div class="station last"><span class="lamp lamp-off"></span></div></td>
+          </tr>
+          <tr>
+            <th scope="row"><a class="name" href="#">split-by-percent</a><span class="title">Split a bill by percentages</span><span class="why">sonnet · round 2, after review asked for changes</span></th>
+            <td><div class="station absent"></div></td>
+            <td><div class="station first passed"><span class="lamp lamp-done"></span></div></td>
+            <td><div class="station passed"><span class="lamp lamp-done"></span></div></td>
+            <td><div class="station at-run"><span class="lamp lamp-run" aria-label="review running"></span><span class="note num">1m</span></div></td>
+            <td><div class="station"><span class="lamp lamp-off"></span></div></td>
+            <td><div class="station"><span class="lamp lamp-off"></span></div></td>
+            <td><div class="station last"><span class="lamp lamp-off"></span></div></td>
+          </tr>
+
+          <tr class="group"><th colspan="8" scope="colgroup">Stopped</th></tr>
+          <tr class="fail">
+            <th scope="row"><a class="name" href="#">rate-limit-login</a><span class="title">Lock an account after 5 failed logins</span><span class="why">2 tests failed in test_lockout.py</span></th>
+            <td><div class="station absent"></div></td>
+            <td><div class="station first passed"><span class="lamp lamp-done"></span></div></td>
+            <td><div class="station passed"><span class="lamp lamp-done"></span></div></td>
+            <td><div class="station passed"><span class="lamp lamp-done"></span></div></td>
+            <td><div class="station at-fail"><span class="lamp lamp-fail" aria-label="checks failed"></span><span class="note">failed</span></div></td>
+            <td><div class="station"><span class="lamp lamp-off"></span></div></td>
+            <td><div class="station last"><span class="lamp lamp-off"></span></div></td>
+          </tr>
+
+          <tr class="group"><th colspan="8" scope="colgroup">Starting</th></tr>
+          <tr>
+            <th scope="row"><a class="name" href="#">retry-flaky-upload</a><span class="title">Retry receipt uploads that time out</span><span class="why">waits for a free slot in splitbill-try</span></th>
+            <td><div class="station absent"></div></td>
+            <td><div class="station first"><span class="lamp lamp-wait" aria-label="plan next"></span><span class="note">next</span></div></td>
+            <td><div class="station"><span class="lamp lamp-off"></span></div></td>
+            <td><div class="station"><span class="lamp lamp-off"></span></div></td>
+            <td><div class="station"><span class="lamp lamp-off"></span></div></td>
+            <td><div class="station"><span class="lamp lamp-off"></span></div></td>
+            <td><div class="station last"><span class="lamp lamp-off"></span></div></td>
+          </tr>
+          <tr>
+            <th scope="row"><a class="name" href="#">t-9c41e0</a><span class="title">Read totals from receipt photos</span><span class="why">new: deciding its steps</span></th>
+            <td colspan="7"><div class="station absent"><span class="note">classifying…</span></div></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</main>
+<script>
+  for (const a of document.querySelectorAll(".themes a")) a.addEventListener("click", (e) => {
+    e.preventDefault(); const t = a.dataset.set;
+    if (t === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.dataset.theme = t;
+    for (const b of document.querySelectorAll(".themes a")) b.toggleAttribute("aria-current", b === a);
+  });
+  if (location.hash === "#dark" || location.hash === "#light") document.documentElement.dataset.theme = location.hash.slice(1);
+</script>
+</body></html>

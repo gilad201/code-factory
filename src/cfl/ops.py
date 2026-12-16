@@ -338,6 +338,29 @@ def tasks(
     }
 
 
+def board(conn: psycopg.Connection, task_ids: list[str]) -> dict:
+    """The dashboard board's extra reads: the state of the latest run of each step of these tasks (for their
+    lanes), and the tasks that finished today (done or closed since midnight, the day cost_today_usd counts) with
+    their PRs and what they cost."""
+    steps: dict[str, dict[str, str]] = {}
+    for task_id, step, state in conn.execute(
+        "SELECT DISTINCT ON (task_id, step) task_id, step, state FROM steps"
+        " WHERE task_id = ANY(%s) AND step NOT IN ('linear', 'recheck') ORDER BY task_id, step, id DESC",
+        (list(task_ids),),
+    ).fetchall():
+        steps.setdefault(task_id, {})[step] = state
+    finished = conn.cursor(row_factory=dict_row).execute(
+        "SELECT t.id, t.name, t.title, t.state, t.project,"
+        " extract(epoch FROM now() - t.updated_at)::int AS ended_seconds,"
+        " (SELECT coalesce(array_agg(u.pr_url ORDER BY u.id), '{}') FROM units u WHERE u.task_id = t.id"
+        " AND u.pr_url IS NOT NULL) AS pr_urls,"
+        f" (SELECT coalesce(sum(r.cost_usd), 0)::float FROM {MODEL_RUNS} r WHERE r.task_id = t.id) AS cost_usd"
+        " FROM tasks t WHERE t.state IN ('done', 'closed') AND t.updated_at >= date_trunc('day', now())"
+        " ORDER BY t.updated_at DESC"
+    ).fetchall()
+    return {"steps": steps, "finished": [_jsonable(f) for f in finished]}
+
+
 def project_ids() -> list[str]:
     """The projects' ids, for filters; none when config.toml can't be read (doctor says why)."""
     try:

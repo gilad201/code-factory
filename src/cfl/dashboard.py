@@ -1,6 +1,8 @@
-"""The dashboard on 127.0.0.1:7600. The main page shows what runs (safe to restart, the tick, the claims), what
-needs the developer and what is up next. /history lists what ended, /claims lists the claims; there are also the
-open PRs, a task's pipeline and live log, open decisions and costs.
+"""The dashboard on 127.0.0.1:7600, styled by static/dashboard.css (docs/design/style-guide.md). The main page
+is the board: the factory's state (slots, the tick, safe to restart, the claims), the developer's desk (the next
+thing for them, the rest behind it, what finished today) and the line (each open or failed task as a lane of its
+steps, the one it is at lit). /history lists what ended, /claims lists the claims; there are also the open PRs,
+a task's page (its lane, live log and steering), open decisions and costs.
 
 Read-only except these writes, all as `dashboard-user`: a decision's answer, a failed task's retry, a task's
 pause/resume/stop and a claim's run request (the ops functions) and a tick request, which only wakes the
@@ -155,123 +157,54 @@ SECURITY_HEADERS = {
 COST_KEYS = ("runs", "cost_usd", "avg_cost_usd", "tokens_in", "tokens_out")
 COST_HEADERS = "runs|cost (notional)|avg|tokens in|tokens out"
 TABS = (
-    ("tasks", "/", "⚙️", "Now"),
-    ("history", "/history", "🗂️", "History"),
-    ("prs", "/prs", "🔀", "PRs"),
-    ("claims", "/claims", "📥", "Claims"),
-    ("decisions", "/decisions", "🙋", "Decisions"),
-    ("costs", "/costs", "💰", "Costs"),
+    ("tasks", "/", "Board"),
+    ("history", "/history", "History"),
+    ("prs", "/prs", "Pull requests"),
+    ("claims", "/claims", "Claims"),
+    ("decisions", "/decisions", "Decisions"),
+    ("costs", "/costs", "Costs"),
 )
-SIDE_ICONS = {"explain": "🗣️", "notify": "🔔", "claim sync": "📥"}
 THEME_LINKS = (
-    '<a class="theme-light" href="/theme?set=light" title="light">☀️</a>'
-    '<a class="theme-dark" href="/theme?set=dark" title="dark">🌙</a>'
-    '<a class="theme-auto" href="/theme?set=auto" title="follow the system">🖥️</a>'
+    '<a class="theme-light" href="/theme?set=light" title="light">Light</a>'
+    '<a class="theme-dark" href="/theme?set=dark" title="dark">Dark</a>'
+    '<a class="theme-auto" href="/theme?set=auto" title="follow the system">Auto</a>'
 )
-STATE_ICONS = {
-    "new": "🆕", "ready": "🟢", "running": "🏃", "waiting": "⏳", "paused": "⏸️",
-    "done": "✅", "failed": "❌", "stopped": "🛑", "closed": "🔒",
+# Every state is shown as a lamp (docs/design/style-guide.md): run, you, fail, wait, paused, done or off.
+STATE_LAMPS = {
+    "new": "wait", "ready": "wait", "running": "run", "waiting": "you", "paused": "paused",
+    "done": "done", "failed": "fail", "stopped": "off", "closed": "done",
 }  # fmt: skip
 PR_KINDS = {
-    "needs_you": ("needs a person", "👋"),
-    "in_pipeline": ("in the pipeline", "🏗️"),
-    "draft": ("draft", "📝"),
-    "stalled": ("stalled", "🧊"),
-    "approved": ("approved", "👍"),
-    "answered": ("answered", "💬"),
-    "merged": ("merged", "🎉"),
-    "closed": ("closed", "🚫"),
+    "needs_you": ("needs a person", "you"),
+    "in_pipeline": ("in the pipeline", "run"),
+    "draft": ("draft", "wait"),
+    "stalled": ("stalled", "fail"),
+    "approved": ("approved", "done"),
+    "answered": ("answered", "wait"),
+    "merged": ("merged", "done"),
+    "closed": ("closed", "off"),
 }
 PR_LABELS = {status: label for status, (label, _) in PR_KINDS.items()}
-PR_ICONS = {status: emoji for status, (_, emoji) in PR_KINDS.items()}
+PR_LAMPS = {status: lamp_kind for status, (_, lamp_kind) in PR_KINDS.items()}
+# a decision's kind: the action it asks of the developer, and the short note on its lit station
 DECISION_KINDS = {
-    "plan_approval": ("Approve the plan", "🗺️"),
-    "question": ("Answer a question", "❓"),
-    "review_dispute": ("Settle a review dispute", "⚖️"),
-    "pr_human_review": ("Approve and merge the PR on GitHub", "👀"),
-    "post_review": ("Confirm the review to post", "📣"),
-    "claude_edits": ("Apply the .claude/ edits?", "🛠️"),
-    "take_issue": ("Take the Linear issue or leave it", "🙋"),
-    "checkpoint": ("Stopped where you asked: go on, skip or tell", "🚦"),
+    "plan_approval": ("Approve the plan", "approve"),
+    "question": ("Answer a question", "question"),
+    "review_dispute": ("Settle a review dispute", "dispute"),
+    "pr_human_review": ("Approve and merge the PR on GitHub", "merge"),
+    "post_review": ("Confirm the review to post", "confirm"),
+    "claude_edits": ("Apply the .claude/ edits?", "edits"),
+    "take_issue": ("Take the Linear issue or leave it", "take it?"),
+    "checkpoint": ("Stopped where you asked: go on, skip or tell", "checkpoint"),
 }
 DECISION_LABELS = {kind: label for kind, (label, _) in DECISION_KINDS.items()}
-DECISION_ICONS = {kind: emoji for kind, (_, emoji) in DECISION_KINDS.items()}
-STEP_MARKS = {"finished": "✅", "running": "🏃", "failed": "❌", "lost": "👻", "killed": "🛑", "pending": "⚪"}
-STYLE = """
-:root {
-  --bg: #f5f7fb; --card: #fff; --text: #1f2937; --muted: #6b7280; --border: #e5e7eb;
-  --accent: #6366f1; --accent-2: #ec4899;
-  --ok: #16a34a; --ok-bg: #dcfce7; --run: #2563eb; --run-bg: #dbeafe;
-  --warn: #d97706; --warn-bg: #fef3c7; --bad: #dc2626; --bad-bg: #fee2e2;
-  --idle: #64748b; --idle-bg: #f1f5f9; --violet: #7c3aed; --violet-bg: #ede9fe;
-  --shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 6px 16px rgba(15, 23, 42, 0.06);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0f172a; --card: #1e293b; --text: #e5e7eb; --muted: #94a3b8; --border: #334155; --violet-bg: #4c1d95;
-    --ok-bg: #14532d; --run-bg: #1e3a8a; --warn-bg: #78350f; --bad-bg: #7f1d1d; --idle-bg: #334155;
-  }
-}
-:root[data-theme="dark"] {
-  --bg: #0f172a; --card: #1e293b; --text: #e5e7eb; --muted: #94a3b8; --border: #334155; --violet-bg: #4c1d95;
-  --ok-bg: #14532d; --run-bg: #1e3a8a; --warn-bg: #78350f; --bad-bg: #7f1d1d; --idle-bg: #334155;
-}
-* { box-sizing: border-box; } body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, sans-serif; }
-main { max-width: 96rem; margin: 0 auto; padding: 1rem 1.5rem 3rem; }
-h1 { font-size: 1.5rem; margin: 0.4rem 0 1rem; } h2 { font-size: 1.1rem; margin: 0 0 0.6rem; }
-h3 { font-size: 1rem; margin: 0.6rem 0 0.3rem; } a { color: var(--accent); }
-.topbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 1rem; padding: 0.6rem 1.5rem; background: linear-gradient(90deg, var(--accent), var(--accent-2)); color: #fff; box-shadow: var(--shadow); }
-.brand { font-weight: 700; font-size: 1.15rem; } .themes { display: flex; gap: 0.3rem; }
-nav.tabs { display: flex; flex: 1; flex-wrap: wrap; gap: 0.4rem; }
-nav.tabs a.tab { color: #fff; text-decoration: none; padding: 0.2rem 0.85rem; border-radius: 999px; background: rgba(255, 255, 255, 0.16); }
-nav.tabs a.tab:hover { background: rgba(255, 255, 255, 0.32); } .themes a { text-decoration: none; padding: 0.05rem 0.5rem; border-radius: 999px; background: rgba(255, 255, 255, 0.2); }
-nav.tabs a.tab-on, .tab-on { background: #fff; color: var(--accent); font-weight: 600; }
-:root:not([data-theme]) .theme-auto, :root[data-theme="light"] .theme-light, :root[data-theme="dark"] .theme-dark { background: #fff; color: var(--accent); }
-section, .card { background: var(--card); border: 1px solid var(--border); border-radius: 0.8rem; padding: 0.8rem 1rem; margin: 0 0 1rem; box-shadow: var(--shadow); }
-.attention { border-left: 6px solid var(--warn); } .attention li { margin: 0.35rem 0; }
-table { border-collapse: collapse; width: 100%; margin: 0.4rem 0 0.8rem; } th, td { border-bottom: 1px solid var(--border); padding: 0.35rem 0.6rem; text-align: left; vertical-align: top; }
-th { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; } tr:hover td { background: var(--idle-bg); }
-.state, .pr, .step, .tag { display: inline-block; padding: 0.05rem 0.6rem; border-radius: 999px; font-size: 0.85rem; white-space: nowrap; background: var(--idle-bg); color: var(--idle); }
-.state-new, .state-stopped, .state-closed, .pr-draft, .pr-closed, .step-killed, .tag-main-none { background: var(--idle-bg); color: var(--idle); }
-.state-ready, .state-running, .pr-in-pipeline, .step-running, .tag-main-running { background: var(--run-bg); color: var(--run); }
-.state-waiting, .pr-needs-you, .step-lost, .tag-main-broken { background: var(--warn-bg); color: var(--warn); }
-.state-paused, .pr-answered { background: var(--violet-bg); color: var(--violet); }
-.state-done, .pr-approved, .pr-merged, .step-finished, .tag-main-passed { background: var(--ok-bg); color: var(--ok); }
-.state-failed, .pr-stalled, .step-failed, .tag-main-failed, .tag-main-conflict { background: var(--bad-bg); color: var(--bad); }
-.steps, .chips, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.4rem 0 0.8rem; }
-.steps .step:not(:last-child)::after { content: '→'; margin-left: 0.6rem; color: var(--muted); }
-.step-running { animation: pulse 1.4s ease-in-out infinite; } @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
-.step-pending { background: transparent; color: var(--muted); border: 1px dashed var(--border); }
-a.chip, .chip { display: inline-block; padding: 0.1rem 0.75rem; border-radius: 999px; background: var(--idle-bg); border: 1px solid var(--border); color: var(--text); text-decoration: none; }
-a.chip:hover { border-color: var(--accent); } .count { opacity: 0.7; font-size: 0.85em; } .chip-on { background: var(--accent); border-color: var(--accent); color: #fff; }
-.btn { display: inline-block; font: inherit; cursor: pointer; padding: 0.25rem 0.9rem; border-radius: 0.5rem; border: 1px solid var(--border); background: var(--card); color: var(--text); text-decoration: none; }
-.btn:hover { filter: brightness(1.08); } .btn-danger { background: var(--bad); border-color: var(--bad); color: #fff; }
-.btn-primary { background: linear-gradient(90deg, var(--accent), var(--accent-2)); border-color: transparent; color: #fff; }
-.btn-option { background: var(--run-bg); border-color: var(--run); color: var(--run); } .btn-warn { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); }
-.banner, .note { border-radius: 0.5rem; padding: 0.5rem 1rem; margin: 0 0 1rem; }
-.btn:focus-visible, a.chip:focus-visible, nav.tabs a:focus-visible, .themes a:focus-visible, textarea:focus-visible { outline: 3px solid var(--accent-2); outline-offset: 2px; }
-pre { background: var(--idle-bg); color: var(--text); padding: 0.5rem; overflow-x: auto; max-width: 100%; }
-pre.log { background: #0b1020; color: #a7f3d0; max-height: 28rem; overflow: auto; }
-textarea { display: block; width: 100%; max-width: 40rem; height: 8rem; margin: 0.5rem 0; background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 0.5rem; padding: 0.4rem; }
-form { margin: 0.5rem 0; } .actions form { margin: 0; } form.inline { display: inline; margin: 0; }
-.banner { background: var(--warn-bg); border: 1px solid var(--warn); } .note { background: var(--run-bg); border: 1px solid var(--run); }
-.muted, .empty { color: var(--muted); } .empty { font-size: 1.05rem; padding: 0.4rem 0; } details summary { cursor: pointer; color: var(--accent); }
-.lead { font-size: 1.1rem; margin: 0.2rem 0; }
-ol.numbered li, ul.findings li, ul.options li { margin: 0.3rem 0; }
-.arrow { color: var(--muted); margin: 0 0.3rem; }
-.view { border-left: 4px solid var(--ok); background: var(--ok-bg); padding: 0.4rem 0.8rem; border-radius: 0.4rem; }
-textarea.suggested { border-left: 4px solid var(--ok); }
-blockquote { margin: 0.4rem 0; padding: 0.3rem 0.8rem; border-left: 4px solid var(--border); color: var(--muted); }
-.pro { color: var(--ok); } .con { color: var(--bad); }
-.story p { margin: 0.3rem 0; }
-.story .lead { font-size: 1.05rem; }
-details.fold { margin: 0.6rem 0; }
-details.fold > summary { font-weight: 600; }
-.decision h2 { margin-top: 0.2rem; }
-.legend { font-size: 0.85rem; }
-.decision p, .decision li { max-width: 60rem; }
-.updates { position: sticky; top: 3.4rem; z-index: 9; max-width: 96rem; margin: 0.6rem auto 0; } [hidden] { display: none !important; }
-"""
+DECISION_NOTES = {kind: note for kind, (_, note) in DECISION_KINDS.items()}
+STEP_LAMPS = {"finished": "done", "running": "run", "failed": "fail", "lost": "fail", "killed": "off", "pending": "off"}
+STATIONS = ("explore", "plan", "develop", "review", "checks", "pr", "ready", "learn")  # the line's usual order
+# the line's lanes, in the order the developer acts on them: (key, heading)
+GROUPS = (("you", "Waiting for you"), ("run", "Working"), ("fail", "Stopped"), ("wait", "Starting"), ("paused", "Paused"))
+SHOW = {"you": "Needs you", "run": "Working", "fail": "Stopped", "wait": "Starting", "paused": "Paused"}
+STYLE = paths.DASHBOARD_CSS.read_text(encoding="utf-8")
 
 
 def esc(value) -> str:
@@ -291,10 +224,19 @@ def fmt_age(seconds) -> str:
     return f"{seconds // 86400}d {seconds % 86400 // 3600}h"
 
 
+def pr_short(url) -> str:
+    """`repo #4` for a GitHub PR URL, else the text itself."""
+    text = "" if url is None else str(url)
+    if ops.PR_URL.fullmatch(text):
+        parts = text.rstrip("/").split("/")
+        return f"{parts[-3]} #{parts[-1]}"
+    return text
+
+
 def pr_link(url) -> str:
     text = "" if url is None else str(url)
     if ops.PR_URL.fullmatch(text):
-        return f'<a href="{esc(text)}">{esc(text)}</a>'
+        return f'<a class="pr-link" href="{esc(text)}" title="{esc(text)}">{esc(pr_short(text))}</a>'
     return esc(text)
 
 
@@ -305,40 +247,56 @@ def linear_link(issue_id, url) -> str:
     return esc(issue_id)
 
 
-def icon(emoji) -> str:
-    return f'<span aria-hidden="true">{esc(emoji)}</span>'
+def money(value) -> str:
+    """A notional cost in dollars, to the cent (a fraction of a cent shows as <$0.01)."""
+    try:
+        amount = float(value or 0)
+    except TypeError, ValueError:
+        return esc(value)
+    return "<$0.01" if 0 < amount < 0.005 else f"${amount:.2f}"
 
 
-def page(title: str, body: str, active: str | None = None, live: str | None = "state") -> str:
+def lamp(kind: str, label: str | None = None) -> str:
+    """A state lamp; with `label` it is announced (role img), else it is decoration beside words."""
+    said = f' role="img" aria-label="{esc(label)}"' if label else ' aria-hidden="true"'
+    return f'<span class="lamp lamp-{esc(kind)}"{said}></span>'
+
+
+def page(
+    title: str, body: str, active: str | None = None, live: str | None = "state", heading: bool = True
+) -> str:
     """A page. `live` says what makes it update in place: None (never), "state" (a write to the state) or "tick"
-    (also each daemon tick). Every page has a plain Refresh link, so it works with scripts off."""
+    (also each daemon tick). Every page has a plain Refresh link, so it works with scripts off. With `heading`
+    the title is the page's h1; without, the body brings its own."""
     if live is not None and live not in LIVE_MODES:
         raise ValueError(f"live is None or one of {LIVE_MODES}, not {live!r}")
     mode = f'<meta name="cfl-live" content="{live}">' if live is not None else ""
     scripts = SCRIPTS if live is not None else ""
     tabs = "".join(
-        f'<a class="tab tab-on" href="{href}" aria-current="page">{icon(emoji)} {label}</a>'
+        f'<a class="tab tab-on" href="{href}" aria-current="page">{label}</a>'
         if key == active
-        else f'<a class="tab" href="{href}">{icon(emoji)} {label}</a>'
-        for key, href, emoji, label in TABS
+        else f'<a class="tab" href="{href}">{label}</a>'
+        for key, href, label in TABS
     )
+    h1 = f'<div class="head"><h1>{esc(title)}</h1></div>' if heading else ""
     return (
-        "<!doctype html>\n<html><head><meta charset=utf-8>"
+        '<!doctype html>\n<html lang="en"><head><meta charset=utf-8>'
         f"{mode}"
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>{esc(title)} - cfl</title><style>{STYLE}</style></head><body>"
-        '<header class="topbar"><span class="brand"><span aria-hidden="true">🏭</span> cfl</span>'
-        f'<nav class="tabs">{tabs}</nav><span class="themes">'
-        f'<a class="refresh" href="" title="reload this page">↻ Refresh</a>{THEME_LINKS}</span></header>'
-        '<p id="cfl-updates" class="note updates" role="status" hidden>New updates on this page. '
+        f'<header class="bar"><a class="brand" href="/">{lamp("done")}cfl</a>'
+        f'<nav class="places" aria-label="Places">{tabs}</nav><div class="plant">'
+        '<a class="refresh btn btn-small btn-quiet" href="" title="reload this page">Refresh</a>'
+        f'<span class="themes">{THEME_LINKS}</span></div></header>'
+        '<p id="cfl-updates" class="updates" role="status" hidden>New updates on this page. '
         '<a href="">Refresh</a></p>'
-        f"<main><h1>{esc(title)}</h1>{body}</main>{scripts}</body></html>"
+        f"<main>{h1}{body}</main>{scripts}</body></html>"
     )
 
 
 def themed(page_html: str, theme: str | None) -> str:
     if theme in THEMES:
-        return page_html.replace("<html>", f'<html data-theme="{theme}">', 1)
+        return page_html.replace("<html", f'<html data-theme="{theme}"', 1)
     return page_html
 
 
@@ -351,9 +309,10 @@ def stamped(page_html: str, gen: int) -> str:
 
 
 def state_badge(state, text=None) -> str:
-    """The state's badge: coloured by the state, saying `text` when given (what really happens) else the state."""
+    """The state's lamp and word: saying `text` when given (what really happens) else the state."""
     shown = state if text is None else text
-    return f'<span class="state state-{esc(state)}">{icon(STATE_ICONS.get(state, ""))} {esc(shown)}</span>'
+    kind = STATE_LAMPS.get(state, "off")
+    return f'<span class="state state-{esc(kind)} state-{esc(state)}">{lamp(kind)}{esc(shown)}</span>'
 
 
 def task_label(task: dict, factory_paused: bool) -> str:
@@ -381,35 +340,35 @@ def task_label(task: dict, factory_paused: bool) -> str:
 
 
 def pr_badge(status) -> str:
-    label = PR_LABELS.get(status, status)
-    return f'<span class="pr pr-{esc(str(status).replace("_", "-"))}">{icon(PR_ICONS.get(status, ""))} {esc(label)}</span>'
+    label, kind = PR_LABELS.get(status, status), PR_LAMPS.get(status, "off")
+    return f'<span class="state state-{esc(kind)} pr pr-{esc(str(status).replace("_", "-"))}">{lamp(kind)}{esc(label)}</span>'
 
 
 def recheck_tag(tag, base, note, comment_url=None) -> str:
     """A PR's latest recheck with its base branch (ops.recheck_status), with a link to the PR comment about it."""
     tag = tag or "none"
-    text = {
-        "passed": f"✅ passes with main {esc(base)}",
-        "failed": f"❌ fails with main {esc(base)}",
-        "conflict": f"⚔️ conflicts with main {esc(base)}",
-        "running": "🔄 rechecking with main",
-        "broken": "⚠️ recheck couldn't run",
-        "none": "—",
-    }.get(tag, esc(tag))
+    kind, text = {
+        "passed": ("done", f"passes with main {esc(base)}"),
+        "failed": ("fail", f"fails with main {esc(base)}"),
+        "conflict": ("fail", f"conflicts with main {esc(base)}"),
+        "running": ("run", "rechecking with main"),
+        "broken": ("you", "recheck couldn't run"),
+        "none": (None, "—"),
+    }.get(tag, (None, esc(tag)))
     link = ""
     if comment_url and COMMENT_URL.fullmatch(str(comment_url)):  # the same rule as pr_link: only a GitHub URL
         link = f' <a href="{esc(comment_url)}">comment</a>'
     elif comment_url:
         link = f" {esc(comment_url)}"
-    return f'<span class="tag tag-main-{esc(str(tag).replace("_", "-"))}" title="{esc(note)}">{text}</span>{link}'
+    shown = f"{lamp(kind)}{text}" if kind else text
+    return (
+        f'<span class="state state-{esc(kind or "off")} tag-main-{esc(str(tag).replace("_", "-"))}"'
+        f' title="{esc(note)}">{shown}</span>{link}'
+    )
 
 
 def decision_label(kind) -> str:
     return esc(DECISION_LABELS.get(kind, kind))
-
-
-def decision_icon(kind) -> str:
-    return icon(DECISION_ICONS.get(kind, "❔"))
 
 
 def fmt_position(text) -> str:
@@ -418,21 +377,14 @@ def fmt_position(text) -> str:
     return f"step {count} · {step}" if step else count
 
 
-def pipeline_strip(task: dict, steps: list[dict]) -> str:
-    latest = {s["step"]: s.get("state") for s in steps if s.get("step") != "linear"}
-    names = dict.fromkeys([*(["classify"] if "classify" in latest else []), *(task.get("pipeline") or [])])
-    states = {name: latest.get(name) or "pending" for name in names}
-    pills = "".join(
-        f'<span class="step step-{esc(s)}">{esc(name)} <span aria-hidden="true">{STEP_MARKS.get(s, "")}</span></span>'
-        for name, s in states.items()
+def section(sid: str, heading: str, inner: str, cls: str = "", aside: str = "", flush: bool = False) -> str:
+    """A titled region (a panel): `aside` goes at the right of its heading; `flush` puts `inner` (a table, a
+    list) edge to edge instead of in a padded body."""
+    body = inner if flush else f'<div class="body">{inner}</div>'
+    return (
+        f'<section id="{esc(sid)}" class="panel {esc(cls)}" aria-labelledby="{esc(sid)}-h">'
+        f'<header><h2 id="{esc(sid)}-h">{esc(heading)}</h2>{aside}</header>{body}</section>'
     )
-    at = f'<p class="muted">{esc(fmt_position(task.get("position")))}</p>' if task.get("position") else ""
-    return f'{at}<div class="steps">{pills}</div>'
-
-
-def section(sid: str, emoji: str, heading: str, inner: str, cls: str = "") -> str:
-    klass = f' class="{esc(cls)}"' if cls else ""
-    return f'<section id="{esc(sid)}"{klass}><h2>{icon(emoji)} {esc(heading)}</h2>{inner}</section>'
 
 
 def list_url(state: str | None, page_number: int, project: str | None = None) -> str:
@@ -444,37 +396,9 @@ def list_url(state: str | None, page_number: int, project: str | None = None) ->
     return f"/history?{query}" if query else "/history"
 
 
-def needs_you(decisions: list[dict], failed: list[dict], prs=()) -> str:
-    """What waits for the developer: each open decision, each PR that needs a person and each failed task. No
-    forms: it links to them."""
-    now, items = datetime.now(UTC), []
-    for d in decisions:
-        line = (
-            f'{decision_icon(d.get("kind"))} <strong>{decision_label(d.get("kind"))}</strong>'
-            f' <span class="muted">{esc(fmt_age(age_since(d.get("created_at"), now)))}</span>'
-            f' {task_link(d.get("task_id"))} {titled(d)}<br>{esc(str(d.get("question") or "")[:QUESTION_CHARS])}'
-        )
-        output = d.get("step_output")
-        if d.get("kind") == "pr_human_review" and isinstance(output, dict):
-            line += f"<br>{pr_link(output.get('pr_url'))}"
-        items.append(f"<li>{line} {decision_link(d.get('id'), 'Answer →', 'btn btn-primary')}</li>")
-    for p in prs:
-        asked = p.get("review_decision_id") is not None and p.get("review_answer") is None
-        if not p.get("needs_you") or (asked and p.get("recheck") not in ("failed", "conflict")):
-            continue  # a PR with an open decision is already listed above, unless its recheck with main failed
-        items.append(
-            f"<li>{pr_badge(p.get('status'))} {pr_link(p.get('pr_url'))} {task_link(p.get('task_id'))}"
-            f' {esc(p.get("title"))} <span class="muted">{esc(p.get("why"))}</span></li>'
-        )
-    for t in failed:
-        quoted = esc(quote(str(t.get("id")), safe=""))
-        items.append(
-            f"<li>{state_badge('failed')} {task_link(t.get('id'))} {titled(t)}"
-            f' <span class="muted">{esc(t.get("reason"))}</span>'
-            f' <a class="btn btn-warn" href="/task/{quoted}">Open to retry</a></li>'
-        )
-    inner = f"<ul>{''.join(items)}</ul>" if items else '<p class="empty">🎉 Nothing needs you right now.</p>'
-    return section("needs-you", "🙋", "Needs you", inner, "attention")
+def board_url(show: str | None, project: str | None) -> str:
+    query = urlencode({**({"show": show} if show else {}), **({"project": project} if project else {})})
+    return f"/?{query}" if query else "/"
 
 
 def pr_ended(p: dict) -> bool:
@@ -482,23 +406,34 @@ def pr_ended(p: dict) -> bool:
     return p.get("status") in ("merged", "closed") or p.get("task_state") == "closed"
 
 
-def pr_section(prs: list[dict], sid: str = "prs", empty: str = "🌤️ No open pull requests.") -> str:
+def pr_section(
+    prs: list[dict], sid: str = "prs", empty: str = "No open pull requests.", heading: str = "Pull requests"
+) -> str:
     rows = [
         [
             pr_link(p.get("pr_url")),
-            esc(p.get("repo")),
-            f"{task_link(p.get('task_id'))} {esc(p.get('title'))}",
+            f'<span class="tag">{esc(p.get("repo"))}</span>',
+            f"{task_ref(p)}",
             pr_badge(p.get("status")),
             recheck_tag(p.get("recheck"), p.get("recheck_base"), p.get("recheck_note"), p.get("recheck_comment_url")),
-            esc(p.get("why")),
-            decision_link(p["review_decision_id"], "Answer →", "btn btn-primary")
+            f'<span class="second">{esc(p.get("why"))}</span>',
+            decision_link(p["review_decision_id"], "Answer", "btn btn-small btn-you")
             if p.get("review_decision_id") is not None and p.get("review_answer") is None
             else "",
         ]
         for p in sorted(prs, key=lambda p: ops.PR_STATUSES.index(p["status"]))
     ]
     inner = table("PR|repo|task|status|main|why|action", rows, f'<p class="empty">{esc(empty)}</p>')
-    return section(sid, "🔀", "Pull requests", inner)
+    return section(sid, heading, f'<div class="scroll">{inner}</div>', flush=True)
+
+
+def task_ref(row: dict, key: str = "task_id") -> str:
+    """A task as its name (or id) linking to its page, then its title."""
+    task_id = row.get(key)
+    quoted = esc(quote(str(task_id), safe=""))
+    shown = row.get("name") or task_id
+    title = f' <span class="second">{esc(row.get("title"))}</span>' if row.get("title") else ""
+    return f'<a class="name" href="/task/{quoted}">{esc(shown)}</a>{title}'
 
 
 class TickClock:
@@ -626,37 +561,39 @@ class Server(ThreadingHTTPServer):
 
 
 def tick_line(view: dict | None, csrf: str | None = None) -> str:
-    """The daemon's last and next tick on one line, with Tick now when there is a CSRF token (it only wakes the loop)."""
+    """The daemon's last and next tick, with Tick now when there is a CSRF token (it only wakes the loop)."""
     view = view or {}
     line = "no tick yet"
     if view.get("last_tick_at") is not None:
-        line = f"last tick {esc(fmt_age(view.get('last_tick_ago')))} ago · next in {esc(view.get('next_tick_in'))}s"
+        line = f"last tick {esc(fmt_age(view.get('last_tick_ago')))} ago, next in {esc(view.get('next_tick_in'))}s"
     if view.get("requested"):
-        line += " · a tick is requested"
+        line += ", a tick is requested"
+    out = f'<span class="num">{line}</span>'
     if csrf:
-        line += (
-            ' · <form class="inline" method="post" action="/tick">'
+        out += (
+            '<form class="inline" method="post" action="/tick">'
             f'<input type="hidden" name="csrf" value="{esc(csrf)}">'
-            '<button type="submit" class="btn btn-primary">⚡ Tick now</button></form>'
+            '<button type="submit" class="btn btn-small">Tick now</button></form>'
         )
-    error = f'<p class="banner">{esc(view["last_error"])}</p>' if view.get("last_error") else ""
-    return f"<p>{line}</p>{error}"
+    if view.get("last_error"):
+        out += f'<span class="state state-fail">{lamp("fail")}{esc(view["last_error"])}</span>'
+    return out
 
 
 def claims_line(claims: list[dict], paused: bool) -> str:
     """One line on the claims, linking to the Claims tab: when the next one runs."""
     if not claims:
-        text = "no claims · every input is off"
+        text = "no claims, every input is off"
     else:
         count = f"{len(claims)} claim{'' if len(claims) == 1 else 's'}"
         waits = [c["next_run_in"] for c in claims if c.get("next_run_in") is not None]
         if paused:
-            text = f"{count} · paused: Run now requests wait for resume"
+            text = f"{count}, paused: Run now requests wait for resume"
         elif not waits or any(c.get("requested") or c.get("due") for c in claims):
-            text = f"{count} · next run on the next tick"
+            text = f"{count}, next run on the next tick"
         else:
-            text = f"{count} · next run in {fmt_age(min(waits))}"
-    return f'<p><a href="/claims">{esc(text)}</a></p>'
+            text = f"{count}, next run in {fmt_age(min(waits))}"
+    return f'<a href="/claims">{esc(text)}</a>'
 
 
 def claim_next_run(claim: dict, paused: bool) -> str:
@@ -681,9 +618,9 @@ def claim_run_form(claim: dict, csrf: str) -> str:
             ' placeholder="read back, minutes" aria-label="read back this many minutes (optional)">'
         )
     return (
-        f'<form method="post" action="{CLAIM_RUN}"><input type="hidden" name="csrf" value="{esc(csrf)}">'
+        f'<form class="form-row" method="post" action="{CLAIM_RUN}"><input type="hidden" name="csrf" value="{esc(csrf)}">'
         f'<input type="hidden" name="key" value="{esc(claim.get("key"))}">{minutes}'
-        '<button type="submit" class="btn btn-primary">▶️ Run now</button></form>'
+        '<button type="submit" class="btn btn-small">Run now</button></form>'
     )
 
 
@@ -692,25 +629,25 @@ def claims_section(claims: list[dict] | None, csrf: str | None = None, paused: b
     token a claim that has no request pending has a Run now button."""
     if not claims:
         empty = (
-            '<p class="empty">📭 No claims: every input is off. Register one with cfl claim linear, '
-            "cfl claim github or cfl claim slack '#channel'.</p>"
+            '<p class="empty">No claims: every input is off. Register one with <code>cfl claim linear</code>, '
+            "<code>cfl claim github</code> or <code>cfl claim slack '#channel'</code>.</p>"
         )
-        return section("claims", "📥", "Claims", empty)
+        return section("claims", "Registered claims", empty, flush=True)
     rows = []
     for c in claims:
         fired = "never"
         if c.get("last_fired_ago") is not None:
             fired = f"{esc(fmt_age(c['last_fired_ago']))} ago"
             if c.get("last_fired_by"):
-                fired += f" · Run now by {esc(c['last_fired_by'])}"
+                fired += f", Run now by {esc(c['last_fired_by'])}"
             if c.get("last_fired_lookback"):
-                fired += f" · read back {esc(fmt_age(c['last_fired_lookback'] * 60))}"
+                fired += f", read back {esc(fmt_age(c['last_fired_lookback'] * 60))}"
         ran = "never"
         if c.get("last_run_ago") is not None:
-            ran = f"{esc(fmt_age(c['last_run_ago']))} ago · {esc(c.get('last_run'))}"
+            ran = f"{esc(fmt_age(c['last_run_ago']))} ago: {esc(c.get('last_run'))}"
         rows.append(
             [
-                esc(c.get("source")),
+                f'<span class="tag">{esc(c.get("source"))}</span>',
                 esc(", ".join(c.get("labels") or []) if c.get("source") in ("linear", "github") else c.get("selector")),
                 esc(", ".join(c.get("kinds") or []) or "all"),
                 f"every {esc(c.get('minutes'))} min",
@@ -727,83 +664,375 @@ def claims_section(claims: list[dict] | None, csrf: str | None = None, paused: b
         "an issue or message already taken is never opened twice. A Slack run can read further back with minutes "
         "(e.g. 1440 for a day), never less than where the last read stopped."
     )
-    return section("claims", "📥", "Claims", f'{table(headers, rows)}<p class="muted">{note}</p>')
+    return f'<p class="hint">{note}</p>' + section("claims", "Registered claims", f'<div class="scroll">{table(headers, rows)}</div>', flush=True)
 
 
-def factory_bar(
-    status: dict, running: dict, restart_text: str, tick: dict | None, claims: list[dict], csrf: str | None
+# ---- the board ----
+
+
+def group_of(task: dict) -> str:
+    """Which of GROUPS a task's lane is in."""
+    state = task.get("state")
+    if state == "failed":
+        return "fail"
+    if state == "paused":
+        return "paused"
+    if task.get("running_step") or state == "running":
+        return "run"
+    if state == "waiting":
+        return "you"
+    return "wait"
+
+
+def columns_for(pipelines: list) -> list[str]:
+    """The line's stations: every step of these pipelines (not classify), in STATIONS' order, with a step of
+    your own (pipelines.yaml) after the step before it in its pipeline."""
+    order = list(STATIONS)
+    used: set[str] = set()
+    for pipe in pipelines:
+        before = None
+        for step in pipe or ():
+            if step == "classify":
+                continue
+            used.add(step)
+            if step not in order:
+                order.insert(order.index(before) + 1 if before in order else len(order), step)
+            before = step
+    return [s for s in order if s in used]
+
+
+def lit_station(task: dict, states: dict[str, str], pipe: list[str]) -> tuple[str, str, str] | None:
+    """The station a lane lights, as (step, lamp, note): where it runs, waits for you, failed, is paused, or
+    starts next; None when it is done."""
+    state, at = task.get("state"), task.get("at_step")
+    if task.get("running_step") in pipe:
+        return task["running_step"], "run", fmt_age(task.get("running_seconds"))
+    upcoming = next((s for s in pipe if states.get(s) != "finished"), None)
+    if state == "failed":
+        step = at if at in pipe else upcoming
+        return (step, "fail", "lost" if states.get(step) == "lost" else "failed") if step else None
+    if state == "waiting":
+        kind = str(task.get("reason") or "").removeprefix("decision: ")
+        step = at if at in pipe else upcoming
+        return (step, "you", DECISION_NOTES.get(kind, "waits")) if step else None
+    if state == "paused":
+        step = at if at in pipe and states.get(at) != "finished" else upcoming
+        return (step, "paused", "paused") if step else None
+    if state in ("done", "stopped", "closed"):
+        return None
+    return (upcoming, "wait", "next") if upcoming else None
+
+
+def lane_cells(task: dict, states: dict[str, str], columns: list[str], paused: bool) -> str:
+    """A lane's stations: solid track through what passed, the lit one with its note, hairline ahead."""
+    pipe = [s for s in task.get("pipeline") or [] if s != "classify"]
+    if not pipe:
+        note = task_label(task, paused)
+        if task.get("running_step"):
+            note = f"{task['running_step']} running, {fmt_age(task.get('running_seconds'))}"
+        elif task.get("state") == "new" and not paused:
+            note = "classifying…"
+        return f'<td colspan="{len(columns)}"><div class="station absent"><span class="note">{esc(note)}</span></div></td>'
+    lit = lit_station(task, states, pipe)
+    at = {s: i for i, s in enumerate(columns)}
+    spots = sorted(at[s] for s in pipe if s in at)
+    first, last = spots[0], spots[-1]
+
+    def passed(step: str) -> bool:
+        return states.get(step) == "finished" and not (lit and lit[0] == step)
+
+    cells = []
+    for i, col in enumerate(columns):
+        ends = (" first" if i == first else "") + (" last" if i == last else "")
+        if col not in pipe:
+            if first < i < last:
+                left = next(c for c in reversed(columns[:i]) if c in pipe)
+                right = next(c for c in columns[i + 1 :] if c in pipe)
+                solid = passed(left) and (passed(right) or (lit is not None and lit[0] == right))
+                cells.append(f'<td><div class="station through{" passed" if solid else ""}"></div></td>')
+            else:
+                cells.append('<td><div class="station absent"></div></td>')
+        elif lit and lit[0] == col:
+            _, kind, note = lit
+            cls = {"run": "at-run", "you": "at-you", "fail": "at-fail"}.get(kind, "")
+            said = f"{col}: {note}"
+            cells.append(
+                f'<td><div class="station {cls}{ends}">{lamp(kind, said)}'
+                f'<span class="note num">{esc(note)}</span></div></td>'
+            )
+        elif passed(col):
+            cells.append(f'<td><div class="station passed{ends}">{lamp("done", f"{col}: done")}</div></td>')
+        else:
+            cells.append(f'<td><div class="station{ends}">{lamp("off")}</div></td>')
+    return "".join(cells)
+
+
+def lane(
+    task: dict, states: dict[str, str], columns: list[str], paused: bool, run: dict | None = None, several: bool = False
 ) -> str:
-    """The factory at a glance: running or paused, steps against slots, safe to restart, the tick, the claims."""
+    """One task's row on the line: its name, title and what it is doing (for a running step its model, round,
+    repo and last log line), then its stations."""
+    group = group_of(task)
+    cls = {"you": ' class="you"', "fail": ' class="fail"'}.get(group, "")
+    project = f'<span class="tag">{esc(task.get("project") or "?")}</span>' if several else ""
+    why = esc(task.get("reason")) if group == "fail" and task.get("reason") else esc(task_label(task, paused))
+    position = fmt_position(task.get("position"))
+    if position and group != "fail":
+        why = f"{esc(position)}, {why}"
+    tail = ""
+    if run:
+        said = [str(run["model"])] if run.get("model") else []
+        said += [f"round {run['round']}"] if run.get("round") else []
+        said += [str(run["repo"])] if run.get("repo") else []
+        why = esc(", ".join(said)) or why
+        if line := last_line(run.get("log_tail")):
+            tail = f'<span class="live" title="the step\'s log">{esc(line)}</span>'
+    quoted = esc(quote(str(task["id"]), safe=""))
+    return (
+        f'<tr{cls}><th scope="row"><a class="name" href="/task/{quoted}">{esc(task.get("name") or task["id"])}</a>'
+        f'{project}<span class="title">{esc(task.get("title"))}</span><span class="why">{why}</span>{tail}</th>'
+        f"{lane_cells(task, states, columns, paused)}</tr>"
+    )
+
+
+def line_table(rows_html: str, columns: list[str], with_names: bool = True) -> str:
+    heads = "".join(f'<th scope="col">{esc(c)}</th>' for c in columns)
+    first = '<th class="lane-head" scope="col"><span class="sr">Task</span></th>' if with_names else ""
+    cols = '<colgroup><col style="width: 36%">' + f'<col span="{len(columns)}"></colgroup>' if with_names else ""
+    return f'<table class="line">{cols}<thead><tr>{first}{heads}</tr></thead><tbody>{rows_html}</tbody></table>'
+
+
+def last_line(text) -> str:
+    """The last line of a log tail that says something."""
+    lines = [line.strip() for line in str(text or "").splitlines() if line.strip()]
+    return lines[-1][:160] if lines else ""
+
+
+def the_line(
+    tasks: list[dict], steps: dict, paused: bool, live: dict, show: str | None, project: str | None, several: bool
+) -> str:
+    """Every open and failed task as a lane, grouped in the order you act on them, with filters."""
+    counts = {key: sum(1 for t in tasks if group_of(t) == key) for key, _ in GROUPS}
+    chips = [
+        f'<strong>All <span class="n">{len(tasks)}</span></strong>'
+        if show is None
+        else f'<a href="{esc(board_url(None, project))}">All <span class="n">{len(tasks)}</span></a>'
+    ]
+    for key, _ in GROUPS:
+        if not counts[key] and show != key:
+            continue
+        label = f'{esc(SHOW[key])} <span class="n">{counts[key]}</span>'
+        chips.append(
+            f"<strong>{label}</strong>" if show == key else f'<a href="{esc(board_url(key, project))}">{label}</a>'
+        )
+    filters = f'<nav class="filters" aria-label="Show">{"".join(chips)}</nav>'
+    by_project = ""
+    if several:
+        names = sorted({str(t.get("project") or "?") for t in tasks} | ({project} if project else set()))
+        links = [
+            "<strong>every project</strong>" if project is None else f'<a href="{esc(board_url(show, None))}">every project</a>'
+        ] + [
+            f"<strong>{esc(p)}</strong>" if p == project else f'<a href="{esc(board_url(show, p))}">{esc(p)}</a>'
+            for p in names
+        ]
+        by_project = f'<nav class="filters" aria-label="Project">{"".join(links)}</nav>'
+    shown = [t for t in tasks if (show is None or group_of(t) == show) and (project is None or t.get("project") == project)]
+    if not tasks:
+        inner = (
+            '<p class="empty">Nothing is on the line. Hand it work with <code>cfl add</code>, '
+            "or ask your Claude session to.</p>"
+        )
+    elif not shown:
+        inner = '<p class="empty">No task matches this filter.</p>'
+    else:
+        columns = columns_for([t.get("pipeline") for t in shown]) or ["plan"]
+        rows = []
+        for key, heading in GROUPS:
+            members = [t for t in shown if group_of(t) == key]
+            if not members:
+                continue
+            rows.append(f'<tr class="group"><th colspan="{len(columns) + 1}" scope="colgroup">{esc(heading)}</th></tr>')
+            rows += [
+                lane(t, steps.get(t["id"], {}), columns, paused, live.get(t["id"]), several) for t in members
+            ]
+        inner = f'<div class="scroll">{line_table("".join(rows), columns)}</div>'
+    head = f"{by_project}{filters}" if tasks else ""
+    return section("line", "The line", inner, aside=head, flush=True)
+
+
+def desk_items(decisions: list[dict], failed: list[dict], prs, csrf: str | None, now: datetime) -> list[dict]:
+    """What waits for the developer, oldest first: each open decision and failed task, then each PR that needs a
+    person and has no open decision. Each has its `front` (the raised card) and `row` (a line in the queue)."""
+    items = []
+    for d in decisions:
+        age = age_since(d.get("created_at"), now)
+        what = meaning_shown(d) or str(d.get("question") or "")[:QUESTION_CHARS]
+        output = d.get("step_output") if isinstance(d.get("step_output"), dict) else {}
+        pr = output.get("pr_url") if d.get("kind") == "pr_human_review" else None
+        step = f"{d.get('step') or ''} {d.get('round') or ''}".strip()
+        acts = decision_link(d.get("id"), "Answer", "btn btn-you")
+        if pr and ops.PR_URL.fullmatch(str(pr)):
+            acts += f' <a class="btn" href="{esc(pr)}">Open {esc(pr_short(pr))}</a>'
+        acts += f' <a class="btn btn-quiet" href="/task/{esc(quote(str(d.get("task_id")), safe=""))}">Open the task</a>'
+        items.append({
+            "age": age,
+            "lamp": "you",
+            "front": (
+                f'<div class="kind">{lamp("you")}Next for you, waiting {esc(fmt_age(age))}</div>'
+                f'<h2 id="next-h">{decision_label(d.get("kind"))}</h2>{subject(d)}'
+                f'<p class="what">{esc(one_line(what))}</p>'
+                f'<div class="meta"><span class="tag">{esc(d.get("task_id"))}</span>'
+                f'{f"<span class=tag>{esc(step)}</span>" if step else ""}<span>decision {esc(d.get("id"))}</span></div>'
+                f'<div class="acts">{acts}</div>'
+            ),
+            "row": (
+                f'<span class="ask">{decision_link(d.get("id"), DECISION_LABELS.get(d.get("kind"), d.get("kind")))}</span>'
+                f'<span class="age num">{esc(fmt_age(age))}</span>'
+                f'<span class="who">{esc(d.get("name") or d.get("task_id"))}: {esc(one_line(d.get("question"))[:QUESTION_CHARS])}'
+                f"{' ' + pr_link(pr) if pr else ''}</span>"
+            ),
+        })
+    for t in failed:
+        age = age_since(t.get("updated_at"), now)
+        quoted = esc(quote(str(t.get("id")), safe=""))
+        retry = ""
+        if csrf:
+            retry = (
+                f'<form method="post" action="/task/{quoted}/retry"><input type="hidden" name="csrf" value="{esc(csrf)}">'
+                '<button type="submit" class="btn btn-you">Retry from the failed step</button></form> '
+            )
+        items.append({
+            "age": age,
+            "lamp": "fail",
+            "front": (
+                f'<div class="kind">{lamp("fail")}It failed {esc(fmt_age(age))} ago</div>'
+                f'<h2 id="next-h">Retry it, or look first</h2>{subject(t, "id")}'
+                f'<p class="what">{esc(one_line(t.get("reason")))}</p>'
+                f'<div class="acts">{retry}<a class="btn" href="/task/{quoted}">Open the task</a></div>'
+            ),
+            "row": (
+                f'<span class="ask"><a href="/task/{quoted}">Retry {esc(t.get("name") or t.get("id"))}</a></span>'
+                f'<span class="age num">{esc(fmt_age(age))}</span>'
+                f'<span class="who">{esc(one_line(t.get("reason")))}</span>'
+            ),
+        })
+    for p in prs:
+        asked = p.get("review_decision_id") is not None and p.get("review_answer") is None
+        if not p.get("needs_you") or (asked and p.get("recheck") not in ("failed", "conflict")):
+            continue  # a PR with an open decision is already listed above, unless its recheck with main failed
+        url = p.get("pr_url")
+        items.append({
+            "age": None,
+            "lamp": "you",
+            "front": (
+                f'<div class="kind">{lamp("you")}A pull request needs you</div>'
+                f'<h2 id="next-h">Look at {esc(pr_short(url))}</h2>{subject(p)}'
+                f'<p class="what">{esc(p.get("why"))}</p>'
+                f'<div class="acts"><a class="btn btn-you" href="{esc(url) if ops.PR_URL.fullmatch(str(url)) else "/prs"}">'
+                "Open the pull request</a></div>"
+            ),
+            "row": (
+                f'<span class="ask">{pr_link(url)}</span><span class="age"></span>'
+                f'<span class="who">{esc(p.get("title"))}: {esc(p.get("why"))}</span>'
+            ),
+        })
+    dated = sorted((i for i in items if i["age"] is not None), key=lambda i: -i["age"])
+    return dated + [i for i in items if i["age"] is None]
+
+
+def subject(row: dict, key: str = "task_id") -> str:
+    """The task a desk item is about: its name (or id) as a link, in code type."""
+    task_id = row.get(key)
+    return (
+        f'<a class="subject" href="/task/{esc(quote(str(task_id), safe=""))}">'
+        f"{esc(row.get('name') or task_id)}</a>"
+    )
+
+
+def needs_you(items: list[dict]) -> str:
+    """The desk: the first item raised in front, the rest queued under it, oldest first."""
+    if not items:
+        front = (
+            f'<div class="front calm"><div class="kind">{lamp("run")}Nothing needs you</div>'
+            '<h2 id="next-h">Your plate is clear</h2>'
+            '<p class="what">New decisions, failures and pull requests to merge show up here.</p></div>'
+        )
+        return f'<section id="needs-you" aria-labelledby="next-h">{front}</section>'
+    first, rest = items[0], items[1:]
+    cls = "front fail" if first["lamp"] == "fail" else "front"
+    out = f'<section id="needs-you" aria-labelledby="next-h"><div class="{cls}">{first["front"]}</div></section>'
+    if rest:
+        rows = "".join(f'<li>{lamp(i["lamp"], "failed" if i["lamp"] == "fail" else "needs you")}{i["row"]}</li>' for i in rest)
+        aside = '<a href="/decisions">all decisions</a>'
+        out += section("then", "Then", f'<ul class="queue">{rows}</ul>', aside=aside, flush=True)
+    return out
+
+
+def finished_today(finished: list[dict]) -> str:
+    if not finished:
+        inner = '<p class="empty">Nothing has finished yet today. Earlier work is on <a href="/history">History</a>.</p>'
+        return section("finished", "Finished today", inner, flush=True)
+    total = sum(f.get("cost_usd") or 0 for f in finished)
+    rows = "".join(
+        f'<li>{lamp("done", f["state"])}<span class="what">{task_ref(f, "id")}'
+        f'{" " + ", ".join(pr_link(u) for u in f.get("pr_urls") or []) if f.get("pr_urls") else ""}</span>'
+        f'<span class="money num">{money(f.get("cost_usd"))}</span></li>'
+        for f in finished
+    )
+    aside = f'<span class="quiet num">{money(total)} notional</span>'
+    return section("finished", "Finished today", f'<ul class="shipped">{rows}</ul>', aside=aside, flush=True)
+
+
+def also_running(side: list[dict]) -> str:
+    """The daemon's other children: explain, notify and the claim sync."""
+    if not side:
+        return ""
+    rows = []
+    for s in side:
+        what = {"explain": "Explaining", "notify": "Notifying", "claim sync": "Reading the claims"}.get(s.get("kind"), s.get("kind"))
+        about = ""
+        if s.get("task_id") is not None:
+            about = f'{task_ref(s)} {decision_link(s.get("decision_id"), f"decision {s.get("decision_id")}")}'
+        rows.append(
+            f'<li>{lamp("run")}<span>{esc(what)}</span>{about}'
+            f'<span class="quiet num">{esc(s.get("model"))}, {esc(fmt_age(s.get("elapsed_seconds")))}</span></li>'
+        )
+    return section("also-running", "Also running", f'<ul class="side-runs">{"".join(rows)}</ul>', flush=True)
+
+
+def say_today(needs: int, working: int, starting: int, finished: int, paused: bool, on_line: int = 0) -> str:
+    """The board's one sentence: what is going on, in words."""
+    first = {0: "Nothing needs you.", 1: "<strong>1 thing needs you.</strong>"}.get(
+        needs, f"<strong>{needs} things need you.</strong>"
+    )
+    moving = []
+    if working:
+        moving.append("1 task is working" if working == 1 else f"{working} tasks are working")
+    if starting:
+        moving.append(("1 is starting" if starting == 1 else f"{starting} are starting") if working else
+                      ("1 task is starting" if starting == 1 else f"{starting} tasks are starting"))
+    second = (" and ".join(moving) + ".") if moving else ("" if on_line else "Nothing is on the line.")
+    third = f" {finished} finished today." if finished else ""
+    halt = " The factory is paused." if paused else ""
+    return " ".join(part for part in (first, second, third.strip(), halt.strip()) if part)
+
+
+def plant(status: dict, running: dict, restart_text: str, tick: dict | None, claims: list[dict], csrf: str | None) -> str:
+    """The factory's own state: running or paused, slots, the tick, restart, claims, today's cost."""
     paused = bool(status.get("factory_paused"))
     steps = sum(1 for s in running["steps"] if s.get("step") != "linear")
-    first = (
-        '<p class="banner">Factory: paused - nothing new starts; running steps finish</p>'
+    state = (
+        f'<span class="state state-paused">{lamp("paused")}Factory paused</span>'
         if paused
-        else "<p>Factory: running</p>"
+        else f'<span class="state state-run">{lamp("run")}Factory running</span>'
     )
-    cost = f'<a href="/costs">cost today ${esc(status.get("cost_today_usd") or 0)} (notional)</a>'
-    inner = (
-        f"{first}<p>{steps} step{'' if steps == 1 else 's'} running now ({steps} of {esc(running['slots_total'])} slots)</p>"
-        f"<p>{esc(restart_text)}</p>{tick_line(tick, csrf)}{claims_line(claims, paused)}<p>{cost}</p>"
+    cost = f'<a href="/costs">{money(status.get("cost_today_usd"))} today (notional)</a>'
+    return (
+        f'<div class="plant-panel" id="factory">{state}'
+        f'<span class="num">{steps} of {esc(running["slots_total"])} slots</span>'
+        f'{tick_line(tick, csrf)}<span title="{esc(restart_text)}">{esc(restart_text.partition(" (")[0])}</span>'
+        f"{claims_line(claims, paused)}{cost}</div>"
     )
-    return section("factory", "🏭", "Factory", inner)
-
-
-def running_now(running: dict) -> str:
-    """One row per live process: each running step, then explain, notify and the claim sync, with its log tail."""
-    rows = []
-    for s in running["steps"]:
-        quoted = esc(quote(str(s.get("task_id")), safe=""))
-        rows.append([
-            "Linear sync" if s.get("step") == "linear" else "step",
-            f"{task_link(s.get('task_id'))} {titled(s)}",
-            (
-                f'{esc(fmt_position(s.get("position")) or s.get("step"))} · round {esc(s.get("round"))}'
-                f'<br><span class="muted">{esc(s.get("repo"))}</span>'
-            ),
-            esc(s.get("model")),
-            esc(fmt_age(s.get("elapsed_seconds"))),
-            f'<pre class="log">{esc(s.get("log_tail"))}</pre><a href="/task/{quoted}#live-log">full log →</a>',
-        ])
-    for s in running["side"]:
-        task = "-"
-        if s.get("task_id") is not None:
-            task = (
-                f"{task_link(s['task_id'])} {esc(s.get('title'))} "
-                f"{decision_link(s.get('decision_id'), f'decision {s.get('decision_id')}')}"
-            )
-        rows.append([
-            f"{icon(SIDE_ICONS.get(s.get('kind'), ''))} {esc(s.get('kind'))}",
-            task,
-            "-",
-            esc(s.get("model")),
-            esc(fmt_age(s.get("elapsed_seconds"))),
-            f'<pre class="log">{esc(s.get("log_tail"))}</pre>',
-        ])
-    empty = '<p class="empty">😴 Nothing is running.</p>'
-    return section("running-now", "🏃", "Running now", table("what|task|step|model|elapsed|log", rows, empty))
-
-
-def up_next(tasks: list[dict], factory_paused: bool, several: bool = False) -> str:
-    """The tasks that are queued or waiting, each with what it waits for (and its project, with several)."""
-    order = ("running", "ready", "waiting", "new", "paused")
-    queued = sorted((t for t in tasks if not t.get("running_step")), key=lambda t: order.index(t.get("state")))
-    rows = [
-        [
-            task_link(t["id"]),
-            titled(t),
-            *([esc(t.get("project") or "?")] if several else []),
-            state_badge(t.get("state"), task_label(t, factory_paused)),
-            esc(fmt_position(t.get("position")) or "-"),
-            esc(", ".join(t.get("repos") or [])),
-            esc(fmt_age(t.get("age_seconds"))),
-            "<br>".join(pr_link(url) for url in t.get("pr_urls") or []),
-        ]
-        for t in queued
-    ]
-    empty = '<p class="empty">😴 Nothing is queued.</p>'
-    headers = "id|title|project|status|step|repos|age|PRs" if several else "id|title|status|step|repos|age|PRs"
-    return section("up-next", "⏭️", "Up next", table(headers, rows, empty))
 
 
 def render_status(
@@ -816,30 +1045,60 @@ def render_status(
     tick: dict | None = None,
     claims: list[dict] | None = None,
     csrf: str | None = None,
+    board: dict | None = None,
+    show: str | None = None,
+    project: str | None = None,
 ) -> str:
-    """The main page: the factory, what runs now, what needs the developer, what is up next. Nothing that ended."""
+    """The board: one sentence on the day and the factory's state; your desk (the next thing for you, the rest
+    behind it, what finished today); and the line, a lane for each open or failed task with the step it is at."""
     by_state = status.get("tasks_by_state") or {}
     paused = bool(status.get("factory_paused"))
-    queued = [t for name in (*ops.ACTIVE, "paused") for t in by_state.get(name, [])]
-    parts = [
-        factory_bar(status, running, restart_text, tick, claims or [], csrf),
-        running_now(running),
-        needs_you(decisions or [], failed or [], prs or []),
-        up_next(queued, paused, len(ops.project_ids()) > 1),
-    ]
-    return page("Now", "".join(parts), active="tasks", live="tick")
+    board = board or {"steps": {}, "finished": []}
+    failed = failed or []
+    open_tasks = [t for name in (*ops.ACTIVE, "paused") for t in by_state.get(name, [])]
+    on_line = open_tasks + [t for t in failed if t["id"] not in {o["id"] for o in open_tasks}]
+    live = {s.get("task_id"): s for s in running["steps"] if s.get("step") != "linear"}
+    items = desk_items(decisions or [], failed, prs or [], csrf, datetime.now(UTC))
+    groups = [group_of(t) for t in on_line]
+    sentence = say_today(len(items), groups.count("run"), groups.count("wait"), len(board["finished"]), paused, len(on_line))
+    halt = (
+        f'<p class="halt">{lamp("paused")}The factory is paused: nothing new starts, running steps finish. '
+        "Resume it with <code>cfl resume</code>.</p>"
+        if paused
+        else ""
+    )
+    several = len(ops.project_ids()) > 1
+    body = (
+        f'<div class="shift"><div class="lead"><h1>Today</h1><p class="say">{sentence}</p></div>'
+        f"{plant(status, running, restart_text, tick, claims or [], csrf)}</div>{halt}"
+        '<div class="board"><div class="stack">'
+        f"{needs_you(items)}{finished_today(board['finished'])}</div>"
+        f'<div class="stack">{the_line(on_line, board["steps"], paused, live, show, project, several)}'
+        f"{also_running(running.get('side') or [])}</div></div>"
+    )
+    return page("Board", body, active="tasks", live="tick", heading=False)
+
+
+def up_next(tasks: list[dict], factory_paused: bool, several: bool = False) -> str:
+    """The open tasks that are not running a step, as lanes (the board's line, without its filters)."""
+    queued = [t for t in tasks if not t.get("running_step")]
+    if not queued:
+        return section("up-next", "Up next", '<p class="empty">Nothing is queued.</p>', flush=True)
+    columns = columns_for([t.get("pipeline") for t in queued]) or ["plan"]
+    rows = "".join(lane(t, {}, columns, factory_paused, None, several) for t in queued)
+    return section("up-next", "Up next", f'<div class="scroll">{line_table(rows, columns)}</div>', flush=True)
 
 
 def all_tasks(listing: dict) -> str:
     state, number, per_page = listing["state"], listing["page"], listing["per_page"]
     project, several = listing.get("project"), len(listing.get("projects") or []) > 1
     if listing["total"] == 0 and state is None and project is None:
-        return '<p class="empty">🗂️ No ended tasks yet.</p>'
+        return '<p class="empty">No ended tasks yet.</p>'
     filters = [("all", sum(listing["counts"].values()), None)]
     filters += [(name, listing["counts"].get(name, 0), name) for name in listing["among"]]
     chips = []
     for name, count, value in filters:
-        label = f'{esc(name)} <span class="count">{esc(count)}</span>'
+        label = f'{esc(name)} <span class="n count">{esc(count)}</span>'
         if value == state:
             chips.append(f'<strong class="chip chip-on">{label}</strong>')
         else:
@@ -854,54 +1113,82 @@ def all_tasks(listing: dict) -> str:
                 by_project.append(f'<a class="chip" href="{esc(list_url(state, 1, value))}">{label}</a>')
     rows = [
         [
-            task_link(t["id"]),
-            titled(t),
-            *([esc(t.get("project") or "?")] if several else []),
+            task_ref(t, "id"),
+            *([f'<span class="tag">{esc(t.get("project") or "?")}</span>'] if several else []),
             state_badge(t.get("state")),
             linear_link(t.get("linear_issue_id"), t.get("linear_issue_url")),
-            esc(", ".join(t.get("repos") or [])),
-            esc(fmt_position(t.get("position")) or "-")
-            + (f'<br><span class="muted">{esc(t["reason"])}</span>' if t.get("reason") else ""),
-            esc(fmt_age(t.get("age_seconds"))),
+            " ".join(f'<span class="tag">{esc(r)}</span>' for r in t.get("repos") or []),
+            f'<span class="nowrap">{esc(fmt_position(t.get("position")) or "-")}</span>'
+            + (f'<br><span class="quiet">{esc(t["reason"])}</span>' if t.get("reason") else ""),
+            f'<span class="num nowrap">{esc(fmt_age(t.get("age_seconds")))}</span>',
             "<br>".join(pr_link(url) for url in t.get("pr_urls") or []),
         ]
         for t in listing["tasks"]
     ]
     pages = max(1, math.ceil(listing["total"] / per_page))
-    nav = [f'<a class="chip" href="{esc(list_url(state, number - 1, project))}">← newer</a>'] if number > 1 else []
+    nav = [f'<a class="chip" href="{esc(list_url(state, number - 1, project))}">Newer</a>'] if number > 1 else []
     nav.append(f"page {esc(number)} of {esc(pages)}")
     if number < pages:
-        nav.append(f'<a class="chip" href="{esc(list_url(state, number + 1, project))}">older →</a>')
-    headers = "id|title|project|state|linear|repos|step|age|PRs" if several else "id|title|state|linear|repos|step|age|PRs"
+        nav.append(f'<a class="chip" href="{esc(list_url(state, number + 1, project))}">Older</a>')
+    headers = "task|project|state|linear|repos|step|age|PRs" if several else "task|state|linear|repos|step|age|PRs"
     return (
-        (f'<div class="chips">{"".join(by_project)}</div>' if by_project else "")
-        + f'<div class="chips">{"".join(chips)}</div>'
-        + table(headers, rows)
-        + f'<div class="chips">{"".join(nav)}</div>'
+        (f'<nav class="filters" aria-label="Project">{"".join(by_project)}</nav>' if by_project else "")
+        + f'<nav class="filters" aria-label="State">{"".join(chips)}</nav>'
+        + f'<div class="scroll">{table(headers, rows, "<p class=empty>No task matches this filter.</p>")}</div>'
+        + f'<div class="pager">{"".join(nav)}</div>'
     )
 
 
 def render_history(listing: dict, prs: list[dict]) -> str:
     """What ended: done, failed, stopped and closed tasks (filterable, paged) and the merged or closed PRs."""
     ended = [p for p in prs if pr_ended(p)]
-    body = section("all-tasks", "🗂️", "Ended tasks", all_tasks(listing)) + pr_section(
-        ended, "ended-prs", "🌤️ No merged or closed pull requests yet."
+    body = (
+        '<div class="regions">'
+        + section("all-tasks", "Ended tasks", all_tasks(listing), flush=True)
+        + pr_section(ended, "ended-prs", "No merged or closed pull requests yet.")
+        + "</div>"
     )
     return page("History", body, active="history")
 
 
 def render_prs(prs: list[dict]) -> str:
-    return page("Pull requests", pr_section([p for p in prs if not pr_ended(p)], "all-prs"), active="prs")
+    shown = pr_section([p for p in prs if not pr_ended(p)], "all-prs", heading="Open, what needs you first")
+    return page("Pull requests", shown, active="prs")
 
 
 def render_claims(claims: list[dict] | None, csrf: str | None = None, paused: bool = False) -> str:
     return page("Claims", claims_section(claims, csrf, paused), active="claims", live="tick")
 
 
+def pipeline_strip(task: dict, steps: list[dict]) -> str:
+    """The task's own lane: its steps as stations, the one it is at lit."""
+    latest = {s["step"]: s.get("state") for s in steps if s.get("step") not in ("linear", "recheck")}
+    live = next((s for s in steps if s.get("state") == "running" and s.get("step") not in ("linear", "recheck")), None)
+    at = live["step"] if live else next(
+        (s["step"] for s in reversed(steps) if s.get("step") not in ("linear", "recheck")), None
+    )
+    shown = task | {
+        "running_step": live and live.get("step"),
+        "running_seconds": live and int(live.get("duration_s") or 0),
+        "at_step": at,
+    }
+    columns = columns_for([task.get("pipeline")])
+    if not columns:
+        note = "classifying…" if task.get("state") in ("new", "running") else "no steps yet"
+        return f'<p class="empty">{esc(note)}</p>'
+    row = f"<tr>{lane_cells(shown, latest, columns, False)}</tr>"
+    return f'<div class="panel pathline"><div class="scroll">{line_table(row, columns, with_names=False)}</div></div>'
+
+
+def facts(rows: list[tuple[str, str]]) -> str:
+    return '<dl class="facts">' + "".join(f"<dt>{esc(k)}</dt><dd>{v}</dd>" for k, v in rows if v) + "</dl>"
+
+
 def render_task(
     detail: dict, csrf: str | None = None, error: str | None = None, factory_paused: bool = False
 ) -> str:
-    """A task's page. With the CSRF token a failed one has Retry and an active or paused one Pause/Resume/Stop."""
+    """A task's page: its lane, what waits for you, steering, then its runs. With the CSRF token a failed one has
+    Retry and an active or paused one Pause/Resume/Stop."""
     task = detail["task"]
     state = task.get("state")
     live = next((s for s in detail["steps"] if s.get("state") == "running" and s.get("step") != "linear"), None)
@@ -910,103 +1197,77 @@ def render_task(
         factory_paused,
     )
     badge = state_badge(state, label)
-    header = [
-        *([("Name", f'<strong class="task-name">{esc(task["name"])}</strong>')] if task.get("name") else []),
-        ("State", badge),
-        ("Reason", esc(task.get("reason"))),
-        ("Kind", esc(task.get("kind"))),
-        ("Source", f"{esc(task.get('source'))} {pr_link(task.get('source_ref'))}"),
-        ("Linear", linear_link(task.get("linear_issue_id"), task.get("linear_issue_url"))),
-        *([("Project", esc(task["project"]))] if task.get("project") else []),
-        ("Repos", esc(", ".join(task.get("repos") or []))),
-        ("Pipeline", esc(" → ".join(task.get("pipeline") or []))),
-        *([("Stops after", esc(", ".join(task["stop_after"])))] if task.get("stop_after") else []),
-        *([("Rules you lifted", "<br>".join(esc(x) for x in lifts))] if (lifts := steer.describe(task.get("lifted") or {})) else []),
-        ("Cost (notional)", f"${esc(detail.get('cost_usd'))}"),
-    ]
     quoted = esc(quote(str(task.get("id")), safe=""))
-    parts = []
-    if error:
-        parts.append(f'<p class="banner">{esc(error)}</p>')
-    parts += [
-        f'<p><span class="muted">{esc(task.get("id"))}</span> {badge}</p>',
-        f'<div class="card">{pipeline_strip(task, detail["steps"])}</div>',
-    ]
+    token = f'<input type="hidden" name="csrf" value="{esc(csrf)}">' if csrf else ""
+    acts = ""
     if csrf and state in (*ops.ACTIVE, "paused"):
-        token = f'<input type="hidden" name="csrf" value="{esc(csrf)}">'
-        verb, text, cls = ("pause", "⏸️ Pause", "btn-option")
+        verb, text, cls = ("pause", "Pause", "btn")
         if state not in ops.ACTIVE:
-            verb, text, cls = "resume", "▶️ Resume", "btn-primary"
-        button = f'<button type="submit" class="btn {cls}">{text}</button>'
-        toggle = f'<form method="post" action="/task/{quoted}/{verb}">{token}{button}</form>'
-        stop = f'<a class="btn btn-danger" href="/task/{quoted}/stop">🛑 Stop…</a>'
-        parts.append(f'<div class="actions">{toggle}{stop}</div>')
-    notes = detail.get("notes") or []
-    if notes or (csrf and state not in ("done", "stopped", "closed")):
-        items = "".join(
-            f"<li>{esc(n.get('text'))} <span class=\"muted\">{'live to' if n.get('live') else 'read by'} "
-            f"{'step ' + esc(n.get('step_id')) if n.get('step_id') else 'no step yet'}</span></li>"
-            for n in notes
-        )
-        form = ""
-        if csrf and state not in ("done", "stopped", "closed"):
-            form = (
-                f'<form method="post" action="/task/{quoted}/tell"><input type="hidden" name="csrf" value="{esc(csrf)}">'
-                '<textarea name="answer" rows="2" placeholder="Tell it something: a running plan, develop or review '
-                'gets it at its next tool call"></textarea><button type="submit" class="btn btn-primary">💬 Tell</button></form>'
-            )
-        parts.append(section("notes", "💬", "Your notes", (f"<ul>{items}</ul>" if items else "") + form))
-    if found := explore_found(detail):
-        parts.append(section("explore", "🔭", "What explore found", f'<pre class="md">{esc(found)}</pre>'))
-    if csrf and state not in ("done", "stopped", "closed"):
-        parts.append(section("steer", "🎛️", "Steer it", steer_forms(quoted, task, detail["steps"], csrf)))
-    if asks := detail.get("asks") or []:
-        items = "".join(
-            f"<li><strong>{esc(a.get('question'))}</strong> <span class=\"muted\">{esc(a.get('step') or 'the code')},"
-            f" ${esc(a.get('cost_usd'))}</span>{details('answer', a.get('answer') or '', open=i == 0)}</li>"
-            for i, a in enumerate(asks)
-        )
-        parts.append(section("asks", "❓", "Your questions", f"<ul>{items}</ul>"))
+            verb, text, cls = "resume", "Resume", "btn btn-go"
+        toggle = f'<form method="post" action="/task/{quoted}/{verb}">{token}<button type="submit" class="{cls}">{text}</button></form>'
+        acts = f'<div class="acts actions">{toggle}<a class="btn btn-stop" href="/task/{quoted}/stop">Stop…</a></div>'
+    name = f'<strong class="task-name name">{esc(task["name"])}</strong>' if task.get("name") else ""
+    position = f'<span>{esc(fmt_position(task.get("position")))}</span>' if task.get("position") else ""
+    head = (
+        f'<div class="head"><div><h1>{esc(task.get("title"))}</h1><div class="sub">{name}'
+        f'<span class="tag">{esc(task.get("id"))}</span>{badge}{position}</div></div>{acts}</div>'
+    )
+    parts = [head]
+    if error:
+        parts.append(f'<p class="alert" role="alert">{esc(error)}</p>')
+    parts.append(pipeline_strip(task, detail["steps"]))
+
+    main, side = [], []
     open_decisions = [d for d in detail["decisions"] if d.get("answer") is None]
     if open_decisions:
-        items = "".join(
-            f"<li>{decision_icon(d.get('kind'))} <strong>{decision_label(d.get('kind'))}</strong>"
-            f" {esc(d.get('question'))} {decision_link(d.get('id'), 'Answer →', 'btn btn-primary')}</li>"
+        cards = "".join(
+            f'<div class="front"><div class="kind">{lamp("you")}Waiting for you</div>'
+            f'<h2>{decision_label(d.get("kind"))}</h2><p class="what">{esc(d.get("question"))}</p>'
+            f'<div class="acts">{decision_link(d.get("id"), "Answer", "btn btn-you")}</div></div>'
             for d in open_decisions
         )
-        parts.append(section("waiting", "🙋", "Waiting for you", f"<ul>{items}</ul>", "attention"))
+        main.append(f'<section id="waiting" class="regions" aria-label="Waiting for you">{cards}</section>')
     if state == "failed":
-        inner = f"<p>{esc(task.get('reason'))}</p>"
+        retry = ""
         if csrf:
-            inner += (
-                f'<form method="post" action="/task/{quoted}/retry">'
-                f'<input type="hidden" name="csrf" value="{esc(csrf)}">'
-                '<button type="submit" class="btn btn-warn">Retry from the failed step</button></form>'
-                '<p class="muted">It keeps the worktree, branch and earlier runs.</p>'
+            retry = (
+                f'<form method="post" action="/task/{quoted}/retry">{token}'
+                '<button type="submit" class="btn btn-you">Retry from the failed step</button></form>'
+                '<span class="quiet">It keeps the worktree, branch and earlier runs.</span>'
             )
-        parts.append(section("failed", "❌", "It failed", inner, "attention"))
-    parts.append('<div class="card"><ul>' + "".join(f"<li>{label}: {value}</li>" for label, value in header) + "</ul></div>")
-    units = [[*cells(u, "repo", "branch", "state"), pr_link(u.get("pr_url"))] for u in detail["units"]]
-    if task.get("kind") == "pr-review":
-        units.append(["", "", "reviewed", pr_link(task.get("source_ref"))])
-    parts.append(section("prs", "🔀", "Pull requests", table("repo|branch|state|PR", units)))
-    if any(s.get("state") == "running" and s.get("step") != "linear" for s in detail["steps"]):
-        parts.append(
-            section("live-log", "📜", "Live log", f'<pre class="log">{esc(detail.get("log_tail"))}</pre>')
+        main.append(
+            f'<section id="failed" aria-label="It failed"><div class="front fail"><div class="kind">{lamp("fail")}It failed</div>'
+            f'<p class="what">{esc(task.get("reason"))}</p><div class="acts">{retry}</div></div></section>'
         )
+    if live is not None:
+        main.append(section("live-log", "Live log", f'<pre class="log">{esc(detail.get("log_tail"))}</pre>'))
+    if found := explore_found(detail):
+        main.append(section("explore", "What explore found", f'<pre class="md">{esc(found)}</pre>'))
+    if csrf and state not in ("done", "stopped", "closed"):
+        main.append(section("steer", "Steer it", steer_forms(quoted, task, detail["steps"], csrf)))
+    if asks := detail.get("asks") or []:
+        items = "".join(
+            f"<li><strong>{esc(a.get('question'))}</strong> <span class=\"quiet\">{esc(a.get('step') or 'the code')},"
+            f" {money(a.get('cost_usd'))}</span>{details('answer', a.get('answer') or '', open=i == 0)}</li>"
+            for i, a in enumerate(asks)
+        )
+        main.append(section("asks", "Your questions", f'<ul class="plain">{items}</ul>'))
     steps = [
         [
-            *cells(s, "id", "step", "round"),
-            f'<span class="step step-{esc(s.get("state"))}">{esc(s.get("state"))}</span>',
+            *cells(s, "id"),
+            f'<span class="name">{esc(s.get("step"))}</span>',
+            *cells(s, "round"),
+            (f'<span class="state state-{esc(STEP_LAMPS.get(s.get("state"), "off"))} step step-{esc(s.get("state"))}">'
+            f'{lamp(STEP_LAMPS.get(s.get("state"), "off"))}{esc(s.get("state"))}</span>'),
             *cells(s, "model", "started_at"),
-            esc(fmt_age(s.get("duration_s"))),
+            f'<span class="num">{esc(fmt_age(s.get("duration_s")))}</span>',
             *cells(s, "cost_usd", "error"),
             details("log", s["log_tail"], open=s.get("state") == "running", cls="log") if s.get("log_tail") else "",
         ]
         for s in detail["steps"]
     ]
     headers = "id|step|round|state|model|started|duration|cost (notional)|error|log"
-    parts.append(section("steps", "🧩", "Steps", table(headers, steps,'<p class="muted">no step has run</p>')))
+    main.append(section("steps", "Steps", f'<div class="scroll">{table(headers, steps, "<p class=empty>No step has run.</p>")}</div>', flush=True))
     decisions = [
         [
             decision_link(d["id"], d.get("kind")),
@@ -1017,50 +1278,95 @@ def render_task(
         ]
         for d in detail["decisions"]
     ]
-    parts.append(section("decisions", "🗳️", "Decisions", table("kind|question|options|answer|answered", decisions)))
-    parts.append(details("Task text", task.get("body")))
+    main.extend((section("decisions", "Decisions", f'<div class="scroll">{table("kind|question|options|answer|answered", decisions, "<p class=empty>No decision yet.</p>")}</div>', flush=True), f'<div class="panel"><div class="body">{details("Task text", task.get("body"))}</div></div>'))
+
+    lifts = steer.describe(task.get("lifted") or {})
+    side.append(section("about", "About", facts([
+        ("Kind", esc(task.get("kind"))),
+        ("Source", f"{esc(task.get('source'))} {pr_link(task.get('source_ref'))}"),
+        ("Linear", linear_link(task.get("linear_issue_id"), task.get("linear_issue_url"))),
+        ("Project", f'<span class="tag">{esc(task["project"])}</span>' if task.get("project") else ""),
+        ("Repos", " ".join(f'<span class="tag">{esc(r)}</span>' for r in task.get("repos") or [])),
+        ("Pipeline", esc(" → ".join(task.get("pipeline") or []))),
+        ("Stops after", esc(", ".join(task["stop_after"])) if task.get("stop_after") else ""),
+        ("Rules you lifted", "<br>".join(esc(x) for x in lifts)),
+        ("Reason", esc(task.get("reason"))),
+        ("Cost (notional)", f'<span class="num">{money(detail.get("cost_usd"))}</span>'),
+    ])))
+    units = [
+        [f'<span class="tag">{esc(u.get("repo"))}</span>', f'<span class="name">{esc(u.get("branch"))}</span>', esc(u.get("state")), pr_link(u.get("pr_url"))]
+        for u in detail["units"]
+    ]
+    if task.get("kind") == "pr-review":
+        units.append(["", "", "reviewed", pr_link(task.get("source_ref"))])
+    prs = table("repo|branch|state|PR", units, "<p class=empty>No pull request yet.</p>")
+    side.append(section("prs", "Pull requests", f'<div class="scroll">{prs}</div>', flush=True))
+    notes = detail.get("notes") or []
+    if notes or (csrf and state not in ("done", "stopped", "closed")):
+        items = "".join(
+            f"<li>{esc(n.get('text'))} <span class=\"quiet\">{'live to' if n.get('live') else 'read by'} "
+            f"{'step ' + esc(n.get('step_id')) if n.get('step_id') else 'no step yet'}</span></li>"
+            for n in notes
+        )
+        form = ""
+        if csrf and state not in ("done", "stopped", "closed"):
+            form = (
+                f'<form method="post" action="/task/{quoted}/tell">{token}'
+                '<textarea name="answer" rows="3" placeholder="Tell it something: a running plan, develop or review '
+                'gets it at its next tool call"></textarea><div class="form-row">'
+                '<button type="submit" class="btn btn-go">Tell it</button></div></form>'
+            )
+        listed = f'<ul class="plain">{items}</ul>' if items else ""
+        side.append(section("notes", "Your notes", listed + form))
+    parts.append(f'<div class="split"><div class="regions">{"".join(main)}</div><aside class="regions">{"".join(side)}</aside></div>')
     mode = None if error else ("tick" if live is not None else "state")
-    return page(str(task.get("title")), "".join(parts), active="tasks", live=mode)
+    return page(str(task.get("title")), "".join(parts), active="tasks", live=mode, heading=False)
 
 
 def render_stop(task: dict, csrf: str) -> str:
     quoted = esc(quote(str(task["id"]), safe=""))
     if task.get("state") not in (*ops.ACTIVE, "paused"):
-        body = f'<p class="muted">A {esc(task.get("state"))} task can\'t be stopped.</p>'
+        body = f'<p class="hint">A {esc(task.get("state"))} task can\'t be stopped.</p>'
     else:
         body = (
-            f'<p class="banner">🛑 Stop {task_link(task["id"])} {esc(task.get("title"))} for good? It kills its '
-            "running step and removes its worktrees; its branches and PRs stay. It can't be undone "
-            "(retry works only on a failed task).</p>"
-            f'<form method="post" action="/task/{quoted}/stop">'
+            f'<div class="front fail"><div class="kind">{lamp("fail")}Stop for good?</div>'
+            f'<h2>Stop {esc(task.get("name") or task["id"])}</h2>'
+            f'<p class="what">{esc(task.get("title"))}. Stopping kills its running step and removes its worktrees; '
+            "its branches and PRs stay. It can't be undone (retry works only on a failed task).</p>"
+            f'<div class="acts"><form method="post" action="/task/{quoted}/stop">'
             f'<input type="hidden" name="csrf" value="{esc(csrf)}">'
-            '<button type="submit" class="btn btn-danger">Stop the task</button></form>'
+            '<button type="submit" class="btn btn-stop">Stop the task</button></form>'
+            f'<a class="btn btn-go" href="/task/{quoted}">Keep it</a></div></div>'
         )
-    body += f'<p><a class="chip" href="/task/{quoted}">← Back, keep it</a></p>'
     return page(f"Stop {task['id']}?", body, active="tasks")
 
 
 def render_decisions(data: dict, now: datetime | None = None) -> str:
+    """Every open decision, oldest first: what it asks, what it means and the explainer's view, each linking to
+    its page."""
     now = now or datetime.now(UTC)
     cards = []
     for d in data["decisions"]:
         step = f"{d.get('step') or ''} {d.get('round') or ''}".strip()
+        age = fmt_age(age_since(d.get("created_at"), now))
         cards.append(
-            f'<div class="card"><h3>{decision_icon(d.get("kind"))} {decision_label(d.get("kind"))}'
-            f" for {esc(d.get('title'))}"
-            f' <span class="muted">#{esc(d.get("id"))} · {esc(fmt_age(age_since(d.get("created_at"), now)))}</span></h3>'
-            f'<p>{task_link(d["task_id"])} <span class="muted">{esc(step)}</span></p>'
-            f"<p>{esc(d.get('question'))}</p>"
-            f'<p class="muted">{esc(meaning_of(d))}</p>'
+            f'<div class="front"><div class="kind">{lamp("you")}Waiting {esc(age)}, decision {esc(d.get("id"))}</div>'
+            f"<h2>{decision_label(d.get('kind'))}</h2>{subject(d)}"
+            f'<p class="what">{esc(d.get("question"))}</p>'
+            f'<p class="second">{esc(meaning_of(d))}</p>'
             f"{view_line(d)}"
-            f'<p class="muted">Options: {esc(options_text(d.get("options")))}'
-            f" · default: {esc(d.get('default_answer'))}</p>"
+            f'<div class="meta"><span class="tag">{esc(d.get("task_id"))}</span>'
+            f'{f"<span class=tag>{esc(step)}</span>" if step else ""}'
+            f"<span>options: {esc(options_text(d.get('options')))}, default: {esc(d.get('default_answer'))}</span></div>"
             f"{details('step output', json.dumps(d.get('step_output'), indent=2))}"
-            f"<p>{decision_link(d['id'], 'Answer →', 'btn btn-primary')}</p></div>"
+            f'<div class="acts">{decision_link(d["id"], "Answer", "btn btn-you")}</div></div>'
         )
-    body = "".join(cards) or '<p class="empty">🎉 No decision is waiting.</p>'
-    intro = "<p>Click a decision to answer it here, or answer it in your Claude session (the MCP's answer).</p>"
-    return page("Open decisions", f"{intro}{body}", active="decisions")
+    body = "".join(cards) or (
+        f'<div class="front calm"><div class="kind">{lamp("run")}Nothing waits</div>'
+        '<p class="what">No decision is waiting. New ones show up here and on the board.</p></div>'
+    )
+    intro = '<p class="hint">Open a decision to answer it here, or answer it in your Claude session (the MCP\'s answer).</p>'
+    return page("Open decisions", f'<div class="narrow">{intro}<div class="regions">{body}</div></div>', active="decisions")
 
 
 def meaning_of(decision: dict) -> str:
@@ -1083,10 +1389,10 @@ def suggested_box(decision: dict, form) -> str:
     if not isinstance(text, str) or not text.strip():
         return ""
     return (
-        '<p class="muted">Suggested answer: sent as written, edit it first if you like</p>'
+        '<p class="quiet">Suggested answer: sent as written, edit it first if you like</p>'
         + form(
             f'<textarea name="answer" class="suggested">{esc(text.strip())}</textarea>'
-            '<p><button type="submit" class="btn btn-primary">Send it</button></p>'
+            '<div class="form-row"><button type="submit" class="btn btn-you">Send it</button></div>'
         )
     )
 
@@ -1128,20 +1434,22 @@ def story(d: dict) -> str:
     kind = d.get("kind")
     step = f"{d.get('step') or ''} {d.get('round') or ''}".strip()
     age = fmt_age(age_since(d.get("created_at"), datetime.now(UTC)))
-    facts = " · ".join(fact for fact in (esc(step), f"{esc(age)} old" if age else "") if fact)
     meaning = meaning_shown(d)
     if meaning:
         now = esc(one_line(meaning))
     elif d.get("explanation_state") == "explaining":
         now = "explaining… (this page updates when it is ready)"
     else:
-        now = f'{esc(one_line(d.get("question")))} <span class="muted">(no explanation: the wording call failed)</span>'
+        now = f'{esc(one_line(d.get("question")))} <span class="quiet">(no explanation: the wording call failed)</span>'
+    answered = d.get("answer") is not None
+    state = f"{lamp('done')}Answered" if answered else f"{lamp('you')}Waiting for you" + (f", {esc(age)}" if age else "")
     return (
-        '<div class="card story">'
-        f'<p class="lead">{decision_icon(kind)} <strong>{decision_label(kind)}</strong>'
-        f' · task {task_link(d["task_id"])} <span class="muted">· {facts}</span></p>'
+        f'<div class="front story{" calm" if answered else ""}"><div class="kind">{state}</div>'
+        f"<h1>{decision_label(kind)}</h1>"
+        f'<p class="lead meta">{subject(d)} <span class="second">{esc(d.get("title"))}</span>'
+        f'{f" <span class=tag>{esc(step)}</span>" if step else ""} <span>decision {esc(d.get("id"))}</span></p>'
         f"<p><strong>So far:</strong> {esc(one_line(happened(d)))}</p>"
-        f"<p><strong>Decide now:</strong> {now}</p>"
+        f'<p class="decide-now"><strong>{"It asked" if answered else "Decide now"}:</strong> {now}</p>'
         "</div>"
     )
 
@@ -1194,7 +1502,7 @@ def render_decision(d: dict, csrf: str, error: str | None = None, typed: str = "
     output = d.get("step_output")
     parts = []
     if error:
-        parts.append(f'<p class="banner">{esc(error)}</p>')
+        parts.append(f'<p class="alert" role="alert">{esc(error)}</p>')
     parts.append(story(d))
 
     shown = []
@@ -1207,7 +1515,7 @@ def render_decision(d: dict, csrf: str, error: str | None = None, typed: str = "
         pairs = [(q.get("ask"), q.get("answer")) for q in short] if short is not None else full
         shown.append(fold(f"Questions ({len(pairs)})", questions_list(pairs), open=True))
     if shown:
-        parts.append(f'<div class="card decision points">{"".join(shown)}</div>')
+        parts.append(f'<div class="panel decision points"><div class="body">{"".join(shown)}</div></div>')
 
     choose = []
     if view := view_line(d):
@@ -1215,12 +1523,12 @@ def render_decision(d: dict, csrf: str, error: str | None = None, typed: str = "
 
     more = []
     if state == "ready" and explanation and d.get("options"):
-        legend = '<p class="muted legend">Green: for. Red: against. The green box is my suggested answer.</p>'
+        legend = '<p class="quiet legend">Green: for. Red: against. The green box is my suggested answer.</p>'
         more.append(fold("Options, for and against", options_table(d["options"], explanation.get("options")) + legend))
     meaning = meaning_shown(d)
     asked = ""
     if meaning and d.get("question") and not same_text(d["question"], meaning):
-        asked = f'<p class="muted">Asked: {esc(d["question"])}</p>'
+        asked = f'<p class="quiet">Asked: {esc(d["question"])}</p>'
     if inner := asked + produced(d):
         more.append(fold("What the step produced", inner))
     if short_questions(d) is not None and full:
@@ -1228,16 +1536,16 @@ def render_decision(d: dict, csrf: str, error: str | None = None, typed: str = "
     if kind == "plan_approval" and isinstance(output, dict) and isinstance(output.get("markdown"), str):
         more.append(details("Full plan (markdown)", output["markdown"]))
     more.append(details("Full step output (JSON)", json.dumps(output, indent=2)))
-    more_card = f'<div class="card decision more">{"".join(more)}</div>'
+    more_card = f'<div class="panel decision more"><div class="body">{"".join(more)}</div></div>'
     title = f"Decision {d['id']}: {d.get('title')} ({d['task_id']})"
 
     if d.get("answer") is not None:
         choose.append(
-            f"<h2>Answered</h2><p>{esc(d['answer'])}</p>"
-            f'<p class="muted">by {esc(d.get("answered_by"))} at {esc(d.get("answered_at"))}</p>'
+            f'<div class="answered"><h2>Your answer</h2><p>{esc(d["answer"])}</p>'
+            f'<p class="quiet">by {esc(d.get("answered_by"))} at {esc(d.get("answered_at"))}</p></div>'
         )
-        parts += [f'<div class="card decision decide">{"".join(choose)}</div>', more_card]
-        return page(title, "".join(parts), active="decisions", live=None if error else "state")
+        parts += [f'<div class="panel decision decide"><div class="body">{"".join(choose)}</div></div>', more_card]
+        return page(title, f'<div class="regions narrow">{"".join(parts)}</div>', active="decisions", live=None if error else "state", heading=False)
 
     def answer_form(field: str) -> str:
         return (
@@ -1260,15 +1568,15 @@ def render_decision(d: dict, csrf: str, error: str | None = None, typed: str = "
             )
             for option in literal
         )
-        choose.append(f'<div class="actions">{buttons}</div>')
+        choose.append(f'<div class="options actions">{buttons}</div>')
     hint = esc(": " + ", ".join(placeholders)) if placeholders else ""
     typing = answer_form(
         f'<textarea name="answer">{esc(typed)}</textarea>'
-        '<p><button type="submit" class="btn btn-primary">Answer</button></p>'
+        '<div class="form-row"><button type="submit" class="btn btn-go">Answer</button></div>'
     )
-    choose += [f'<p class="muted">Or write it yourself{hint}</p>', typing]
-    parts += [f'<div class="card decision decide">{"".join(choose)}</div>', more_card]
-    return page(title, "".join(parts), active="decisions", live=None if error else "state")
+    choose += [f'<p class="quiet">Or write it yourself{hint}</p>', typing]
+    parts += [f'<div class="panel decision decide"><div class="body">{"".join(choose)}</div></div>', more_card]
+    return page(title, f'<div class="regions narrow">{"".join(parts)}</div>', active="decisions", live=None if error else "state", heading=False)
 
 
 def options_table(options: list, explained) -> str:
@@ -1278,7 +1586,7 @@ def options_table(options: list, explained) -> str:
     def side(found, key: str, cls: str) -> str:
         items = found.get(key)
         if not isinstance(items, list) or not items:
-            return '<span class="muted">none</span>'
+            return '<span class="quiet">none</span>'
         return f'<span class="{cls}">{"<br>".join(esc(item) for item in items)}</span>'
 
     rows = []
@@ -1360,7 +1668,7 @@ def produced_plan(output: dict) -> str:
         after = f" (after {esc(', '.join(str(r) for r in unit['depends_on']))})" if unit.get("depends_on") else ""
         line = (
             f"<strong>{esc(unit.get('repo'))}</strong>{after}: {esc(unit.get('goal'))}"
-            f' <span class="muted">{len(unit.get("files") or [])} file(s)</span>'
+            f' <span class="quiet">{len(unit.get("files") or [])} file(s)</span>'
         )
         if unit.get("touches_decision_paths"):
             line += f" · needs a person: {esc(', '.join(str(p) for p in unit['touches_decision_paths']))}"
@@ -1373,7 +1681,7 @@ def produced_plan(output: dict) -> str:
 def produced_dispute(output: dict, develop_reply) -> str:
     out = f"<blockquote>{esc(output['summary'])}</blockquote>" if output.get("summary") else ""
     if found := [f for f in output.get("findings") or [] if isinstance(f, dict)]:
-        base = ' <span class="muted">(already on base)</span>'
+        base = ' <span class="quiet">(already on base)</span>'
         lines = "".join(
             f"<li><strong>{esc(f.get('severity'))}</strong> {where(f.get('file'), f.get('line'))}"
             f" {esc(one_line(f.get('text')))}{base if f.get('already_on_base') else ''}</li>"
@@ -1381,8 +1689,8 @@ def produced_dispute(output: dict, develop_reply) -> str:
         )
         out += f'<ul class="findings">{lines}</ul>'
     else:
-        out += '<p class="muted">no open findings</p>'
-    reply = f"<p>{esc(develop_reply)}</p>" if develop_reply else '<p class="muted">develop left no summary</p>'
+        out += '<p class="quiet">no open findings</p>'
+    reply = f"<p>{esc(develop_reply)}</p>" if develop_reply else '<p class="quiet">develop left no summary</p>'
     return f"{out}<h3>Develop's reply</h3>{reply}"
 
 
@@ -1397,7 +1705,7 @@ def produced_human_review(output: dict) -> str:
     else:
         out = f"<p>Ready for review: {pr}. Approve and merge it on GitHub, or say what's wrong.</p>"
     if output.get("note"):
-        out += f'<p class="muted">Note: {esc(output["note"])}</p>'
+        out += f'<p class="quiet">Note: {esc(output["note"])}</p>'
     return out
 
 
@@ -1414,13 +1722,10 @@ def produced_claude_edits(output: dict) -> str:
 
 
 def render_costs(today: dict, week: dict) -> str:
-    parts = [f'<div class="note">{esc(ops.COST_NOTE)}</div>']
-    for heading, data in (("Today", today), ("Last 7 days", week)):
+    parts = [f'<p class="hint">{esc(ops.COST_NOTE)}</p>']
+    for sid, heading, data in (("today", "Today", today), ("week", "Last 7 days", week)):
         total = data["total"]
-        card = [
-            f"<h2>{esc(heading)}</h2>",
-            table(COST_HEADERS, [cells(total, *COST_KEYS)]),
-        ]
+        card = [f'<div class="scroll">{table(COST_HEADERS, [cells(total, *COST_KEYS)])}</div>']
         for label, key, columns in (
             ("By step", "by_step", ("step",)),
             ("By model", "by_model", ("model",)),
@@ -1428,9 +1733,12 @@ def render_costs(today: dict, week: dict) -> str:
         ):
             rows = [cells(r, *columns, *COST_KEYS) for r in data[key]]
             headers = "|".join([*columns, COST_HEADERS])
-            card += [f"<h3>{esc(label)}</h3>", table(headers, rows, '<p class="muted">no model runs</p>')]
-        parts.append(f'<div class="card">{"".join(card)}</div>')
-    return page("Notional cost", "".join(parts), active="costs")
+            card += [
+                f'<div class="body"><h3>{esc(label)}</h3></div>',
+                f'<div class="scroll">{table(headers, rows, "<p class=empty>No model runs.</p>")}</div>',
+            ]
+        parts.append(section(sid, heading, "".join(card), flush=True))
+    return page("Notional cost", f'<div class="regions">{"".join(parts)}</div>', active="costs")
 
 
 def cells(row: dict, *keys: str) -> list[str]:
@@ -1440,11 +1748,11 @@ def cells(row: dict, *keys: str) -> list[str]:
 def titled(row: dict) -> str:
     """A task's short name, then its title: how a person tells tasks apart at a glance."""
     title = esc(row.get("title"))
-    return f'<strong class="task-name">{esc(row["name"])}</strong> {title}' if row.get("name") else title
+    return f'<strong class="task-name name">{esc(row["name"])}</strong> {title}' if row.get("name") else title
 
 
 def task_link(task_id) -> str:
-    return f'<a href="/task/{esc(quote(str(task_id), safe=""))}">{esc(task_id)}</a>'
+    return f'<a class="name" href="/task/{esc(quote(str(task_id), safe=""))}">{esc(task_id)}</a>'
 
 
 def decision_link(decision_id, text, cls: str | None = None) -> str:
@@ -1452,13 +1760,13 @@ def decision_link(decision_id, text, cls: str | None = None) -> str:
     return f'<a{klass} href="/decision/{esc(quote(str(decision_id), safe=""))}">{esc(text)}</a>'
 
 
-def table(headers: str, rows: list[list[str]], empty: str = '<p class="muted">none</p>') -> str:
+def table(headers: str, rows: list[list[str]], empty: str = '<p class="empty">None.</p>') -> str:
     """Headers are fixed text split on "|"; each cell is HTML the caller has already escaped."""
     if not rows:
         return empty
     head = "".join(f"<th>{h}</th>" for h in headers.split("|"))
     body = "".join("<tr>" + "".join(f"<td>{cell}</td>" for cell in row) + "</tr>" for row in rows)
-    return f"<table><tr>{head}</tr>{body}</table>"
+    return f'<table class="grid"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>'
 
 
 def details(summary: str, text: str, open: bool = False, cls: str = "") -> str:
@@ -1501,19 +1809,21 @@ def steer_forms(quoted: str, task: dict, steps: list[dict], csrf: str) -> str:
     ran = {s.get("step") for s in steps}
     redoable = [s for s in REDO_STEPS if s in pipeline and s in ran]
     out = []
+    out.append(
+        f'<form class="steer" method="post" action="/task/{quoted}/ask">{token}<div><h3>Ask it</h3>'
+        '<textarea name="answer" rows="2" placeholder="Ask it a question: its latest saved session answers, as a'
+        ' read-only copy; the task goes on"></textarea><div class="form-row">'
+        '<button type="submit" class="btn">Ask (takes a minute)</button></div></div></form>'
+    )
     if redoable:
         options = "".join(f'<option value="{esc(s)}">{esc(s)}</option>' for s in redoable)
         out.append(
-            f'<form method="post" action="/task/{quoted}/redo">{token}<label>🔁 Redo <select name="step">{options}'
-            '</select></label><textarea name="answer" rows="2" placeholder="What to do differently (optional): explore,'
+            f'<form class="steer" method="post" action="/task/{quoted}/redo">{token}<div><h3>Redo a step</h3>'
+            '<textarea name="answer" rows="2" placeholder="What to do differently (optional): explore,'
             ' plan and develop run as a new round, review and checks on the same code"></textarea>'
-            '<button type="submit" class="btn btn-option">Redo</button></form>'
+            f'<div class="form-row"><label class="inline">Step <select name="step">{options}</select></label>'
+            '<button type="submit" class="btn">Redo</button></div></div></form>'
         )
-    out.append(
-        f'<form method="post" action="/task/{quoted}/ask">{token}<textarea name="answer" rows="2" placeholder="Ask'
-        ' it a question: its latest saved session answers, as a read-only copy; the task goes on"></textarea>'
-        '<button type="submit" class="btn btn-option">❓ Ask (takes a minute)</button></form>'
-    )
     missing = [s for s in ADDABLE if s not in pipeline]
     if missing:
         options = "".join(f'<option value="{esc(s)}">{esc(s)}</option>' for s in missing)
@@ -1521,9 +1831,10 @@ def steer_forms(quoted: str, task: dict, steps: list[dict], csrf: str) -> str:
             f'<option value="{esc(s)}">after {esc(s)}</option>' for s in ("classify", *pipeline)
         )
         out.append(
-            f'<form method="post" action="/task/{quoted}/add-step">{token}<label>➕ Add <select name="step">{options}'
-            f'</select></label> <select name="after">{after}</select>'
-            ' <button type="submit" class="btn btn-option">Add step</button></form>'
+            f'<form class="steer" method="post" action="/task/{quoted}/add-step">{token}<div><h3>Add a step</h3>'
+            f'<div class="form-row"><label class="inline">Step <select name="step">{options}</select></label>'
+            f'<select name="after" aria-label="where">{after}</select>'
+            '<button type="submit" class="btn">Add step</button></div></div></form>'
         )
     return "".join(out)
 
@@ -1634,17 +1945,29 @@ def make_handler(dsn: str | None, csrf: str, clock: TickClock | None = None, fee
 
         def route(self, conn, path: str, query: dict[str, list[str]]) -> str | None:
             if path == "/":
+                show = query.get("show", [None])[0]
+                if show is not None and show not in SHOW:
+                    raise ops.Refused(f"show must be one of {list(SHOW)}")
+                project = query.get("project", [None])[0]
+                if project is not None and project not in ops.project_ids():
+                    raise ops.Refused(f"no project {project!r}")
                 report = restart.read_report(os.getpid())
+                status = ops.status(conn)
+                failed = ops.tasks(conn, "failed")["tasks"]
+                ids = [t["id"] for name in (*ops.ACTIVE, "paused") for t in status["tasks_by_state"].get(name, [])]
                 return render_status(
-                    ops.status(conn),
+                    status,
                     ops.running(conn, report, LIVE_LOG_LINES),
                     ops.decisions(conn)["decisions"],
                     [p for p in ops.prs(conn)["prs"] if not pr_ended(p)],
-                    ops.tasks(conn, "failed")["tasks"],
+                    failed,
                     restart.status_line(conn, os.getpid()),
                     self.clock.view(),
                     ops.input_claims(conn)["claims"],
                     self.csrf,
+                    board=ops.board(conn, ids + [t["id"] for t in failed]),
+                    show=show,
+                    project=project,
                 )
             if path == "/history":
                 try:
@@ -1710,7 +2033,7 @@ def make_handler(dsn: str | None, csrf: str, clock: TickClock | None = None, fee
                 return self.refuse(403, "Forbidden", "The form's token is missing or wrong: reload the page.")
             if path == "/tick":  # only wakes the daemon's loop: the tick itself runs there, one at a time
                 self.clock.request()
-                return self.redirect("/#factory")
+                return self.redirect("/")
             if path == CLAIM_RUN:  # a request only: the daemon's claim sync runs the claim, never this process
                 key, minutes = fields.get("key", []), fields.get("minutes", [])  # a blank box is dropped: None
                 if len(key) != 1 or len(minutes) > 1 or (
