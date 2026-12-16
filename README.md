@@ -64,7 +64,8 @@ with a real bug and a missing feature, and a FACTORY.md ready to go.
 ## Requirements
 
 macOS or Linux, [Claude Code](https://claude.com/claude-code) (`claude`, logged in),
-[GitHub CLI](https://cli.github.com) (`gh`, logged in), [uv](https://docs.astral.sh/uv/), and Postgres
+[GitHub CLI](https://cli.github.com) (`gh`, logged in), [uv](https://docs.astral.sh/uv/) (it fetches Python 3.14,
+which cfl needs; pip on an older Python only says "No matching distribution"), and Postgres
 (`brew install postgresql@17` or `apt install postgresql`; cfl runs its own server, no setup) or Docker.
 `cfl doctor` checks Postgres, `claude`, `gh` and git.
 

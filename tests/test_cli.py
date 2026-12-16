@@ -302,3 +302,12 @@ def test_a_checkpoint_shows_what_its_step_did_and_what_it_did_with_your_notes(st
     assert cli.main(["decisions", str(decision)]) == 0
     shown = capsys.readouterr().out
     assert "develop did: added --json" in shown and "your note 1: followed: allow_nan=False" in shown
+
+
+def test_version_prints_the_installed_package_version(capsys):
+    import importlib.metadata
+
+    with pytest.raises(SystemExit) as exit_:
+        cli.main(["--version"])
+    assert exit_.value.code == 0
+    assert capsys.readouterr().out.strip() == f"cfl {importlib.metadata.version('factory-floor')}"

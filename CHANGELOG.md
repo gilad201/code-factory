@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `cfl --version`.
+
 ### Changed
 
 - The board says only `safe to restart: no` while steps run; what runs is in its tooltip, so the factory's
