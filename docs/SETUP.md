@@ -277,6 +277,8 @@ The same from a terminal:
 cfl status                                               # the latest 20 tasks
 cfl status --state failed                                # only failed ones
 cfl status -s open                                       # everything not finished
+cfl status --project try                                 # one project's tasks
+cfl status --json                                        # the same as JSON, for scripts and status bars
 cfl retry <id>                                           # runs again from the step that failed (failed checks: develop again)
 cfl accept <id> --reason <why>                           # its failed checks are fine: open the PR anyway
 cfl pause <id>                                           # a running step finishes; nothing new starts

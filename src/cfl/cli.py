@@ -209,27 +209,52 @@ def status(args: argparse.Namespace) -> int:
     if args.task_id:
         return show_task(args.task_id)
     states = list(dict.fromkeys(s for group in args.state for s in group)) if args.state else None
+    wanted = None
+    if args.project:
+        try:
+            wanted = projects.get(args.project).id
+        except config.Invalid as error:
+            print(f"cfl: {error}", file=sys.stderr)
+            return 1
     with db.connect() as conn:
         rows = conn.execute(
             f"SELECT t.id, t.name, t.state, coalesce(t.reason, ''), t.title, t.project, t.repos, t.pipeline, {ops.AT_STEP}"
-            " FROM tasks t WHERE %(states)s::text[] IS NULL OR t.state = ANY(%(states)s)"
+            " FROM tasks t WHERE (%(states)s::text[] IS NULL OR t.state = ANY(%(states)s))"
+            " AND (%(project)s::text IS NULL OR t.project = %(project)s OR t.project IS NULL)"
             " ORDER BY t.created_at DESC LIMIT %(limit)s",
-            {"states": states, "limit": ops.STATUS_LIMIT},
+            {"states": states, "project": wanted, "limit": ops.STATUS_LIMIT},
         ).fetchall()
         try:
             every = projects.all_projects()
         except config.Invalid:
             every = {}
-        wide = max((len(row[1] or "-") for row in rows), default=1)
+        tasks = []
         for task_id, name, state, reason, title, project, repos, pipeline, at_step in rows:
-            if not project and repos and len(every) > 1:  # a task from before projects: its repo's project
+            if not project and repos and (len(every) > 1 or wanted):  # a task from before projects: its repo's project
                 project = getattr(projects.of_repo(repos[0], every), "id", None)
-            where = f"[{project or '-'}] " if len(every) > 1 else ""
-            at = ops.position(pipeline, at_step)
-            print(f"{task_id}  {name or '-':<{wide}}  {state:<8} {at:<14} {where}{title[:50]}  {reason[:60]}")
-        if not rows and states:
-            print("no tasks that are " + ", ".join(states))
-        print(restart.status_line(conn, _daemon_pid()))
+            if wanted and project != wanted:
+                continue
+            tasks.append({
+                "id": task_id, "name": name, "state": state, "reason": reason, "title": title, "project": project,
+                "at": ops.position(pipeline, at_step),
+            })  # fmt: skip
+        pid = _daemon_pid()
+        line = restart.status_line(conn, pid)
+    if args.json:
+        daemon = {"running": pid is not None, "pid": pid, "safe_to_restart": line.startswith("safe to restart: yes")}
+        print(json.dumps({"tasks": tasks, "daemon": daemon | {"line": line}}, indent=2))
+        return 0
+    wide = max((len(t["name"] or "-") for t in tasks), default=1)
+    for t in tasks:
+        where = f"[{t['project'] or '-'}] " if len(every) > 1 else ""
+        print(
+            f"{t['id']}  {t['name'] or '-':<{wide}}  {t['state']:<8} {t['at']:<14} {where}{t['title'][:50]}  {t['reason'][:60]}"
+        )
+    if not tasks and (states or wanted):
+        print("no tasks " + " and ".join(
+            ([f"that are {', '.join(states)}"] if states else []) + ([f"in project {wanted}"] if wanted else [])
+        ))  # fmt: skip
+    print(line)
     return 0
 
 
@@ -662,6 +687,8 @@ def main(argv: list[str] | None = None) -> int:
         + " / ".join(f"{name} ({', '.join(states)})" for name, states in groups.items())
         + "; comma-separated or repeated",
     )
+    p.add_argument("--project", "-p", metavar="ID", help="only this project's tasks")
+    p.add_argument("--json", action="store_true", help="the tasks and the daemon's state as JSON, for scripts")
     p.set_defaults(func=status)
     p = sub.add_parser(
         "close", help="close a failed or paused task a person has dealt with; it keeps the failure in its events"
