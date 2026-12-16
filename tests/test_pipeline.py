@@ -308,14 +308,29 @@ def through_ready(output, answer=None):
     return ready, runs, decisions
 
 
-def test_a_pr_marked_ready_asks_a_person_and_any_answer_moves_on():
+def test_a_pr_marked_ready_asks_a_person_and_approved_moves_on():
     ready, runs, decisions = through_ready({"marked_ready": True, "skipped": False})
     assert next_step(snap(READY, units=[A], runs=runs, decisions=decisions)) == [
         Decide("pr_human_review", ready.id, 1)
     ]
-    for answer in ("approved", "the migration is wrong"):
-        decisions = [Decision(next(ids), "pr_human_review", ready.id, 1, answer)]
-        assert next_step(snap(READY, units=[A], runs=runs, decisions=decisions)) == [Start("learn")]
+    decisions = [Decision(next(ids), "pr_human_review", ready.id, 1, "approved")]
+    assert next_step(snap(READY, units=[A], runs=runs, decisions=decisions)) == [Start("learn")]
+
+
+def test_whats_wrong_with_a_ready_pr_is_a_develop_round_that_pushes_to_it_and_asks_again():
+    ready, runs, _ = through_ready({"marked_ready": True, "skipped": False})
+    decisions = [Decision(next(ids), "pr_human_review", ready.id, 1, "has conflicts")]
+    assert next_step(snap(READY, units=[A], runs=runs, decisions=decisions)) == [Start("develop", 1, 2)]
+    runs.append(done("develop", 1, 2))
+    assert next_step(snap(READY, units=[A], runs=runs, decisions=decisions)) == [Start("pr", 1, 2)]
+    runs.append(done("pr", 1, 2))
+    assert next_step(snap(READY, units=[A], runs=runs, decisions=decisions)) == [Start("ready", 1, 2)]
+    again = done("ready", 1, 2, output={"marked_ready": False, "skipped": False})
+    runs.append(again)
+    assert next_step(snap(READY, units=[A], runs=runs, decisions=decisions)) == [Decide("pr_human_review", again.id, 1)]
+    no_develop = ("pr", "ready", "learn")
+    plain = [done("classify"), done("pr", 1), ready]
+    assert next_step(snap(no_develop, units=[A], runs=plain, decisions=decisions)) == [Start("learn")], "nothing to redo"
 
 
 def test_a_skipped_ready_asks_no_one():

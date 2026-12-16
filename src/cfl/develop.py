@@ -364,6 +364,8 @@ def brief(ctx: Context) -> dict:
         prev_pr = _last_output(ctx, "pr", ctx.round - 1)
         if prev_pr and prev_pr.get("conflict"):
             out["merge_conflict"] = {"base": prev_pr["base"], "files": prev_pr["files"]}
+        elif conflict := _recheck_conflict(ctx):
+            out["merge_conflict"] = conflict
     answers = ctx.conn.execute(
         "SELECT question, answer FROM decisions WHERE task_id = %s AND unit_id = %s AND kind = 'question'"
         " AND answer IS NOT NULL ORDER BY id",
@@ -571,6 +573,21 @@ def _refuse_forbidden(repo_dir: Path, globs) -> None:
 
 def _repo(ctx: Context) -> str:
     return ctx.conn.execute("SELECT repo FROM units WHERE id = %s", (ctx.unit_id,)).fetchone()[0]
+
+
+def _recheck_conflict(ctx: Context) -> dict | None:
+    """The unit's latest recheck, when it found the PR conflicts with its moved base and no pr run merged the
+    base since: develop resolves it in this round, as it does a pr step's conflict."""
+    row = ctx.conn.execute(
+        "SELECT s.output FROM steps s WHERE s.task_id = %s AND s.unit_id = %s AND s.step = 'recheck'"
+        " AND s.state = 'finished' AND NOT EXISTS (SELECT 1 FROM steps p WHERE p.unit_id = s.unit_id"
+        " AND p.step = 'pr' AND p.state = 'finished' AND p.id > s.id) ORDER BY s.id DESC LIMIT 1",
+        (ctx.task_id, ctx.unit_id),
+    ).fetchone()
+    out = row[0] if row else None
+    if not out or not out.get("conflict"):
+        return None
+    return {"base": out.get("base") or "main", "files": out.get("files") or []}
 
 
 def _last_output(ctx: Context, step: str, rnd: int | None) -> dict | None:

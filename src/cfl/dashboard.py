@@ -1754,7 +1754,7 @@ def produced_human_review(output: dict) -> str:
             f'<ol class="numbered">{lines}</ol>'
         )
     else:
-        out = f"<p>Ready for review: {pr}. Approve and merge it on GitHub, or say what's wrong.</p>"
+        out = f"<p>Ready for review: {pr}. Approve and merge it on GitHub, or say what's wrong and develop fixes it on the same PR.</p>"
     if output.get("note"):
         out += f'<p class="quiet">Note: {esc(output["note"])}</p>'
     return out

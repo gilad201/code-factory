@@ -263,6 +263,23 @@ def second_round(conn, ctx):
     return steps.Context(conn, ctx.task_id, ctx.unit_id, step_id, 2, None)
 
 
+def test_a_conflict_the_recheck_found_is_in_the_next_develop_rounds_brief(conn, repo):  # noqa: F811
+    ctx, _, _ = conflicted(conn, repo)
+    conn.execute("UPDATE steps SET output = output - 'conflict' WHERE task_id = %s AND step = 'pr'", (ctx.task_id,))
+    assert "merge_conflict" not in develop.brief(second_round(conn, ctx))
+    out = {"conflict": True, "base": "main", "files": ["src/calc.py"], "passed": False}
+    conn.execute(
+        "INSERT INTO steps (task_id, unit_id, step, state, output) VALUES (%s, %s, 'recheck', 'finished', %s)",
+        (ctx.task_id, ctx.unit_id, json.dumps(out)),
+    )
+    assert develop.brief(second_round(conn, ctx))["merge_conflict"] == {"base": "main", "files": ["src/calc.py"]}
+    conn.execute(
+        "INSERT INTO steps (task_id, unit_id, step, state, output) VALUES (%s, %s, 'pr', 'finished', '{}')",
+        (ctx.task_id, ctx.unit_id),
+    )
+    assert "merge_conflict" not in develop.brief(second_round(conn, ctx)), "a pr run after it merged the base"
+
+
 def test_develop_resolves_the_conflict_and_the_harness_commits_the_merge(conn, repo):  # noqa: F811
     ctx, _, _ = conflicted(conn, repo)
     resolved = "def add(a, b):\n    return a + b\n"

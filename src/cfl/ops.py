@@ -522,7 +522,7 @@ def pr_status(row: dict) -> dict:
     if answer == "approved":
         return result("approved", False, "you approved it: merge it on GitHub")
     if answer is not None:
-        return result("answered", False, "you said what's wrong; the learn step takes it")
+        return result("answered", False, "you said what's wrong: develop fixes it on this PR, then it asks again")
     if out.get("skipped") and not out.get("marked_ready"):
         return result("draft", True, "a draft (pr.ready_after_review is off): mark it ready on GitHub")
     return result("needs_you", True, _review_why(out))
@@ -592,6 +592,10 @@ def answer(conn: psycopg.Connection, decision_id: int, text: str, who: str = CLI
     task_id, kind = row
     seen = would_have or {}
     db.event(conn, "decision_answered", task_id=task_id, decision=decision_id, gate=kind, answer=text)
+    if kind == "pr_human_review" and text != "approved":
+        state = conn.execute("SELECT state FROM tasks WHERE id = %s", (task_id,)).fetchone()[0]
+        if state in ACTIVE:  # develop's next round reads it (pipeline._after_gate starts that round)
+            tell(conn, task_id, f"What's wrong with the PR, from its review: {text}", who)
     if kind == "take_issue":
         return _take_issue_answered(conn, task_id, seen, text, who)
     still_open = conn.execute(
@@ -729,11 +733,15 @@ def _take_issue_answered(conn: psycopg.Connection, task_id: str, would_have: dic
     return {"task_id": task_id, "recorded": True, "continues": True}
 
 
+APPROVALS = ("approve", "approved", "lgtm", "merged", "merge it", "ok", "yes", "done")
+
+
 def pr_human_review_answer(text: str) -> str:
-    """`approved` (typed `approve`, `Approved.`...) once the developer approved the PR on GitHub, or any other
-    text, kept as written: what's wrong, for the learn step. Nothing pushes to a ready PR either way."""
+    """`approved` (typed `approve`, `Approved.`, `merged`, `lgtm`...) once the developer approved the PR on
+    GitHub, or any other text, kept as written: what's wrong, which sends the unit back to develop with it
+    (pipeline._after_gate) and pushes the fix to the same PR."""
     word = text.strip().strip(".!").strip().lower()
-    return "approved" if word in ("approve", "approved") else text
+    return "approved" if word in APPROVALS else text
 
 
 def pause(conn: psycopg.Connection, task_id: str) -> dict:
@@ -1211,9 +1219,12 @@ REDO_CLOSES = ("checkpoint", "pr_human_review", "review_dispute", "plan_approval
 def redo(conn: psycopg.Connection, ref: str, step: str, note: str | None = None, who: str = CLI_USER) -> dict:
     """Run a step of the task again, once, with an optional note: plan and develop as their next round (a new
     plan is approved again, then develop gets a round), review and checks in theirs. What follows comes from
-    the pipeline's usual loops, and the PR updates."""
+    the pipeline's usual loops, and the PR updates. A done task whose PR is still open (not merged or closed on
+    GitHub) can be redone too: it opens again."""
     tid = task_id(conn, ref)
-    _require(conn, tid, (*ACTIVE, "paused", "failed"), "redo a step of")
+    reopen = _done_with_open_pr(conn, tid)
+    if not reopen:
+        _require(conn, tid, (*ACTIVE, "paused", "failed"), "redo a step of")
     if step not in REDO_STEPS:
         raise Refused(f"redo {' | '.join(REDO_STEPS)}; {step!r} isn't one")
     pipeline, _ = _route(conn, tid)
@@ -1231,6 +1242,8 @@ def redo(conn: psycopg.Connection, ref: str, step: str, note: str | None = None,
     for decision_id, kind in open_:
         if kind not in REDO_CLOSES or (kind == "plan_approval" and step != "plan"):
             raise Refused(f"decision {decision_id} ({kind}) is open: answer it first (cfl decisions {decision_id})")
+    if reopen:
+        store.set_state(conn, tid, "ready", f"redo {step}: its PR is still open")
     if note:
         tell(conn, tid, note, who)
     for decision_id, kind in open_:  # replaced by the redo; a plan's: its edit, so the new plan has the note
@@ -1260,6 +1273,17 @@ def redo(conn: psycopg.Connection, ref: str, step: str, note: str | None = None,
     db.event(conn, "step_redone", task_id=tid, step=step, after=after, by=who, note=bool(note))
     then = {"explore": "new findings at a checkpoint, then a new plan if one was made", "plan": "a new plan to approve, then a new develop round", "develop": "a new develop round, then review, checks and the PR"}
     return {"task_id": tid, "redo": step, "next": then.get(step, f"{step} runs again on the same code"), "state": state}
+
+
+def _done_with_open_pr(conn: psycopg.Connection, tid: str) -> bool:
+    """A done task with a unit whose PR is open: its work isn't merged, so a redo may open it again."""
+    return bool(
+        conn.execute(
+            "SELECT 1 FROM tasks t JOIN units u ON u.task_id = t.id WHERE t.id = %s AND t.state = 'done'"
+            " AND u.state = 'pr' AND u.pr_url IS NOT NULL",
+            (tid,),
+        ).fetchone()
+    )
 
 
 def add_step(conn: psycopg.Connection, ref: str, step: str, after: str | None = None, who: str = CLI_USER) -> dict:
