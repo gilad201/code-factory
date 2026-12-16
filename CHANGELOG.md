@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
 ### Added
 
 - A failed task is something for you to act on, with the step it failed at: on the board (Fix it, Retry,
@@ -16,7 +18,6 @@ All notable changes to this project are documented here. The format follows
 - Every Claude step keeps its session for `cfl attach`: review and your agent steps too, and a run that
   failed. `cfl attach ID review` and `cfl attach ID <agent step>` open read-only. A task's kept sessions are
   deleted once it's over (closed, stopped, or done with no PR open); your own attach sessions stay.
-
 - Agent steps in `pipelines.yaml`: a step with `prompt: prompts/x.md` (and an optional `model:`) runs a model
   with your prompt on the unit's change, read-only, like review: a security review, an accessibility pass, a
   docs check. A blocking or should-fix finding fails it; `on_fail: continue` lists the findings on the PR
@@ -157,7 +158,8 @@ The first public release. Install it with `uv tool install factory-floor`; the c
   when it finds them. Docker and an external `CFL_DSN` work too.
 - Apache-2.0. CI on GitHub Actions (lint, tests against Postgres, build), and a tag-triggered PyPI release.
 
-[Unreleased]: https://github.com/gilad201/code-factory/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/gilad201/code-factory/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/gilad201/code-factory/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/gilad201/code-factory/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/gilad201/code-factory/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/gilad201/code-factory/compare/v0.1.1...v0.2.0
