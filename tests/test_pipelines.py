@@ -3,12 +3,13 @@ engine runs your steps per repo between develop and pr (again each round), and a
 the unit's worktree on develop's commit."""
 
 import itertools
+import json
 import subprocess
 
 import pytest
 from test_develop_checks import FIXED, TEST, coder, repo, unit_ctx  # noqa: F401  (repo is a fixture)
 
-from cfl import config, doctor, ops, pipelines, steps
+from cfl import agent_step, claude, codex, config, doctor, ops, pipelines, pr, review, steps
 from cfl.pipeline import DEFAULT_PIPELINES, Run, Settings, Snapshot, Start, Task, Unit, Wait, next_step
 
 GOOD = """
@@ -71,6 +72,10 @@ SEC = "  sec:\n    run: make audit\n"
         (bad("[develop, pr]", "  sec:\n    run: x\n    timeout: 0\n"), "whole seconds"),
         (bad("[develop, pr]", "  sec:\n    run: x\n    on_fail: ignore\n"), "on_fail"),
         (bad("[develop, pr]", "  sec:\n    run: x\n    repos: [calc]\n"), "owner/name"),
+        (bad("[develop, pr]", "  sec:\n    run: x\n    prompt: p.md\n"), "not both or neither"),
+        (bad("[develop, pr]", "  sec:\n    timeout: 5\n"), "not both or neither"),
+        (bad("[develop, pr]", "  sec:\n    prompt: nowhere.md\n"), "no file at"),
+        (bad("[develop, pr]", "  sec:\n    run: x\n    model: opus\n"), "only a `prompt` step"),
         ("pipelines: [develop", "pipelines.yaml"),
         ("- develop\n", "expected a mapping"),
     ],
@@ -128,6 +133,30 @@ def test_the_handler_is_built_in_or_yours():
     assert callable(steps.handler("security"))
 
 
+AGENT = GOOD.replace("security, pr", "security, a11y, pr") + """  a11y:
+    prompt: prompts/a11y.md
+    model: codex:gpt-6-luna
+    on_fail: fail
+"""
+
+
+def with_prompt(text="Check the change for accessibility problems.") -> None:
+    (pipelines.path().parent / "prompts").mkdir(parents=True, exist_ok=True)
+    (pipelines.path().parent / "prompts/a11y.md").write_text(text)
+
+
+def test_an_agent_step_has_a_prompt_file_and_a_known_backend():
+    with_prompt()
+    write(AGENT)
+    step = pipelines.load().steps["a11y"]
+    assert step.agent and step.prompt == pipelines.path().parent / "prompts/a11y.md" and step.model == "codex:gpt-6-luna"
+    assert not pipelines.load().steps["security"].agent
+    assert "a11y" in pipelines.load().by_kind["feature"] and callable(steps.handler("a11y"))
+    write(AGENT.replace("codex:gpt-6-luna", "gemini:pro"))
+    with pytest.raises(pipelines.Invalid, match="unknown agent backend 'gemini'"):
+        pipelines.load()
+
+
 # The command, for real, in a unit's worktree --------------------------------------------------------
 
 
@@ -161,6 +190,58 @@ def test_a_repo_not_in_the_steps_repos_skips_it(conn, repo):  # noqa: F811
     write(GOOD.replace("repos: [acme/calc]", "repos: [acme/other]"))
     out = steps.handler("security")(developed(conn)).output
     assert out["passed"] and "acme/calc isn't in its repos" in out["skipped"]
+
+
+def asking(found, seen):
+    def ask(prompt, **kwargs):
+        seen.append((prompt, kwargs))
+        return claude.Answer({"summary": "looked", "findings": found}, "", "gpt-6-luna", 0.2, 900, 80)
+
+    return ask
+
+
+PROBLEM = {"severity": "should-fix", "file": "src/calc.py", "line": 3, "text": "no label on the input"}
+NIT = {"severity": "nit", "file": "src/calc.py", "line": 4, "text": "wording"}
+
+
+def test_an_agent_step_runs_your_prompt_read_only_and_a_nit_passes(conn, repo):  # noqa: F811
+    with_prompt()
+    write(AGENT)
+    ctx, seen = developed(conn), []
+    result = agent_step.run(ctx, "a11y", ask=asking([NIT], seen), log=lambda _: None)
+    prompt, kw = seen[0]
+    assert kw["model"] == "codex:gpt-6-luna" and "Check the change for accessibility problems." in kw["append_system"]
+    assert kw["tools"] == ("Read", "Grep", "Glob", "Bash") and kw["allowed_tools"] == review.ALLOWED
+    assert kw["permission_mode"] == "dontAsk" and "Change nothing" in prompt and "git diff" in prompt
+    assert codex.sandbox(kw["tools"], kw["permission_mode"], kw["minimal"]) == "read-only"
+    assert (kw["cwd"] / "src/calc.py").is_file(), "in the unit's worktree"
+    assert result.output["passed"] is True and result.output["findings"] == [NIT] and result.cost_usd == pytest.approx(0.2)
+
+
+def test_an_agent_steps_problem_fails_it_unless_on_fail_continue_and_the_pr_lists_it(conn, repo):  # noqa: F811
+    with_prompt()
+    write(AGENT)
+    ctx = developed(conn)
+    with pytest.raises(RuntimeError, match=r"(?s)a11y found 1 problem.*should-fix: src/calc.py:3: no label"):
+        agent_step.run(ctx, "a11y", ask=asking([PROBLEM, NIT], []), log=lambda _: None)
+    write(AGENT[: AGENT.rindex("on_fail: fail")] + "on_fail: continue\n")
+    out = agent_step.run(ctx, "a11y", ask=asking([PROBLEM], []), log=lambda _: None).output
+    assert out["passed"] is False and out["on_fail"] == "continue"
+    conn.execute("UPDATE tasks SET pipeline = %s WHERE id = %s", (["develop", "a11y", "pr"], ctx.task_id))
+    conn.execute(
+        "INSERT INTO steps (task_id, unit_id, step, state, output) VALUES (%s, %s, 'a11y', 'finished', %s)",
+        (ctx.task_id, ctx.unit_id, json.dumps(out)),
+    )
+    assert pr._your_steps(ctx) == [
+        "### Your steps",
+        "- ⚠️ a11y found 1 problem(s) and `on_fail: continue` let it through: looked",
+        "  - should-fix: src/calc.py:3: no label on the input",
+        "",
+    ]
+    write(AGENT.replace("    model: codex:gpt-6-luna\n", ""))
+    seen = []
+    agent_step.run(ctx, "a11y", ask=asking([], seen), log=lambda _: None)
+    assert seen[0][1]["model"] == config.model_for(conn, ctx.task_id, "review"), "the task's review model"
 
 
 def test_a_task_may_skip_your_step_and_gets_your_pipeline(conn):

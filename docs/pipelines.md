@@ -8,8 +8,8 @@ Each task kind has a built-in pipeline (the steps after classify):
 | chore | develop, review, checks, pr, learn |
 | pr-review | review, post |
 
-`pipelines.yaml` changes them, and adds steps of your own: a command that runs in each repo's
-worktree on develop's commit, like a FACTORY.md check.
+`pipelines.yaml` changes them, and adds steps of your own that run in each repo's worktree on
+develop's commit: a command, like a FACTORY.md check, or a model with your own prompt.
 
 ```yaml
 pipelines:
@@ -21,6 +21,10 @@ steps:
     timeout: 600         # seconds; default 1800
     on_fail: fail        # fail (default): the task fails, retry it; continue: noted on the PR, goes on
     repos: [acme/api]    # only these repos run it; default every repo
+  a11y:
+    prompt: prompts/a11y.md   # a model with your prompt (relative to ~/.code-factory)
+    model: opus               # or codex:<model>; default: the task's review model
+    on_fail: continue
 ```
 
 A kind you don't list keeps its built-in pipeline. The file is read when a task is classified (or
@@ -39,6 +43,30 @@ changes, or what is wrong with it.
   finishes and the PR lists it under "Your steps" as failed and let through.
 - **Trust:** the command comes from your own file and runs as you, like the commands in FACTORY.md.
 
+## Agent steps
+
+A step with `prompt:` instead of `run:` runs a model with your prompt: a security review, an accessibility
+pass, a docs check.
+
+- **Read-only:** it gets review's tools: read and search the worktree, and `git diff`, `log` and `show`.
+  It can't write or run anything else. On Codex it runs in the read-only sandbox.
+- **What it sees:** your prompt file as its instructions; the change (`git diff base..HEAD`), the task's
+  text and develop's brief; and your notes (`cfl tell`), like any model step.
+- **Its verdict:** it answers with a summary and findings, each `blocking`, `should-fix` or `nit`. As in
+  review, the factory decides: a blocking or should-fix finding fails the step, nits don't. `on_fail`
+  works as for commands. With `continue`, the PR lists the findings under "Your steps".
+- **Model and cost:** `model` takes any backend (`opus`, `codex:<model>`); without it, the task's review
+  model. A run is capped by `limits.run_cost_usd.review` and the step's `timeout`. `cfl doctor` checks the
+  CLI of the backend it names.
+
+A prompt that works well says what to look for and what counts as a problem, for example:
+
+```markdown
+Check the change for accessibility problems in the UI it touches: missing labels and alt text,
+colour-only meaning, keyboard traps, focus order. A problem the change brings is should-fix;
+something that was there before isn't a finding.
+```
+
 Use FACTORY.md `checks` for what a repo requires of every change (its tests and lint). Use your own
 steps for what *you* want on top: a scanner, a build, a slower e2e suite, only in some repos.
 
@@ -51,8 +79,9 @@ A mistake makes the whole file invalid, so a typo never quietly changes what a t
   it and learn and post after it;
 - review, checks and your steps come after develop, your steps come before pr, and ready needs pr
   before it;
-- a step's name is a short lowercase word that isn't a built-in step's name, and its keys are `run`,
-  `timeout`, `on_fail` and `repos`.
+- a step's name is a short lowercase word that isn't a built-in step's name, and its keys are `run` or
+  `prompt` (one of them), `model` (with `prompt`), `timeout`, `on_fail` and `repos`;
+- a prompt file exists, and a model names a known backend.
 
 A task can still skip any step, yours included: `cfl add "..." --pipeline ...`, or `skip`/`only`
 through the MCP.
@@ -60,5 +89,4 @@ through the MCP.
 ## Not yet
 
 - Steps of yours that run once for the task (before or after the repos' steps).
-- Steps that run a model (an agent step with its own prompt).
 - A failed step of yours sending the work back to develop, the way failed checks do.

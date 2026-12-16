@@ -1,6 +1,7 @@
 """The step handlers, by name. A step not here fails with "isn't built yet" (each lands in its own task)."""
 
 from cfl import (
+    agent_step,
     checks,
     classify,
     command_step,
@@ -41,6 +42,6 @@ def handler(step: str) -> Handler | None:
     An invalid pipelines.yaml raises: the step fails with what is wrong in it."""
     if step in HANDLERS:
         return HANDLERS[step]
-    if step in pipelines.load().steps:
-        return lambda ctx: command_step.run(ctx, step)
+    if (mine := pipelines.load().steps.get(step)) is not None:
+        return (lambda ctx: agent_step.run(ctx, step)) if mine.agent else (lambda ctx: command_step.run(ctx, step))
     return None
