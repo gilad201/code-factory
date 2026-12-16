@@ -8,6 +8,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A failed task is something for you to act on, with the step it failed at: on the board (Fix it, Retry,
+  Accept the checks, Close it), in `cfl decisions` and in the MCP's `decisions()` (`failed`, with its actions).
+  `cfl attach ID` on it opens the failed step to fix it: its own Claude session (a copy) when it kept one,
+  else a new session told the failure. What you change is committed as your develop round and the task goes
+  on; with no change it offers a retry. Plan opens read-only.
+- Every Claude step keeps its session for `cfl attach`: review and your agent steps too, and a run that
+  failed. `cfl attach ID review` and `cfl attach ID <agent step>` open read-only. A task's kept sessions are
+  deleted once it's over (closed, stopped, or done with no PR open); your own attach sessions stay.
+
 - Agent steps in `pipelines.yaml`: a step with `prompt: prompts/x.md` (and an optional `model:`) runs a model
   with your prompt on the unit's change, read-only, like review: a security review, an accessibility pass, a
   docs check. A blocking or should-fix finding fails it; `on_fail: continue` lists the findings on the PR

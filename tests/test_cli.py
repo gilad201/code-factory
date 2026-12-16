@@ -360,3 +360,22 @@ def test_version_prints_the_installed_package_version(capsys):
         cli.main(["--version"])
     assert exit_.value.code == 0
     assert capsys.readouterr().out.strip() == f"cfl {importlib.metadata.version('factory-floor')}"
+
+
+@pytest.mark.pg
+def test_decisions_lists_a_failed_task_with_what_you_can_do_about_it(state, capsys):
+    task_id = store.add_task(state, "fix the split")
+    unit = state.execute("INSERT INTO units (task_id, repo) VALUES (%s, 'acme/api') RETURNING id", (task_id,)).fetchone()[0]
+    state.execute(
+        "INSERT INTO steps (task_id, unit_id, step, state, output) VALUES (%s, %s, 'checks', 'finished', %s)",
+        (task_id, unit, json.dumps({"passed": False, "failures": ["test_x"]})),
+    )
+    store.set_state(state, task_id, "failed", "checks failed after 2 rounds: test_x")
+    (failed,) = ops.decisions(state)["failed"]
+    assert failed["failed_step"] == "checks" and failed["can_accept"] is True
+    assert failed["actions"]["fix"] == "cfl attach fix-split" and "accept" in failed["actions"]
+    assert cli.main(["decisions"]) == 0
+    out = capsys.readouterr().out
+    assert "fix-split  failed at checks: checks failed after 2 rounds: test_x" in out
+    assert "fix it: cfl attach fix-split" in out and "accept: cfl accept fix-split --reason TEXT" in out
+    assert "nothing waits for you" not in out

@@ -73,6 +73,7 @@ def ask(
     inbox: Callable[[], list[str]] | None = None,
     keep_session: bool = False,
     resume: str | None = None,
+    session_id: str | None = None,
 ) -> Answer:
     argv = [
         os.environ.get("CFL_CLAUDE", "claude"),
@@ -83,8 +84,10 @@ def ask(
         "stream-json",
         "--verbose",
     ]
-    if not keep_session:  # a kept one (plan, develop, explore) is what `cfl attach` resumes
+    if not keep_session:  # a kept one (sessions.py) is what `cfl attach` resumes
         argv.append("--no-session-persistence")
+    elif session_id:  # its id known before it runs, so a run that fails keeps it too
+        argv += ["--session-id", session_id]
     if resume:  # read a session's conversation, as a copy that isn't kept: the session itself stays as it was
         argv += ["--resume", resume, "--fork-session"]
     if connector_tools:
@@ -157,7 +160,7 @@ def ask(
             )
             for d in reply.get("permission_denials") or []
         ),
-        session_id=reply.get("session_id") if keep_session else None,
+        session_id=(reply.get("session_id") or session_id) if keep_session else None,
     )
 
 

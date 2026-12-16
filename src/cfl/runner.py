@@ -198,7 +198,7 @@ def finish(conn: psycopg.Connection, step_id: int, state: str, **fields) -> bool
     The start wrote the configured model; the end replaces it with the model the run reported."""
     output = fields.pop("output", None)
     row = conn.execute(
-        "UPDATE steps SET state = %s, finished_at = now(), exit_code = %s, error = %s, output = %s,"
+        "UPDATE steps SET state = %s, finished_at = now(), exit_code = %s, error = %s, output = coalesce(%s, output),"
         " cost_usd = %s, tokens_in = %s, tokens_out = %s, model = %s"
         " WHERE id = %s AND state = 'running' RETURNING task_id, unit_id, step",
         (

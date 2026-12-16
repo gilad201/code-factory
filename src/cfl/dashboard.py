@@ -4,7 +4,8 @@ thing for them, the rest behind it, what finished today) and the line (each open
 steps, the one it is at lit). /history lists what ended, /claims lists the claims; there are also the open PRs,
 a task's page (its lane, live log and steering), open decisions and costs.
 
-Read-only except these writes, all as `dashboard-user`: a decision's answer, a failed task's retry, a task's
+Read-only except these writes, all as `dashboard-user`: a decision's answer, a failed task's retry, accept
+(its failed checks) or close (each with a reason), a task's
 pause/resume/stop and a claim's run request (the ops functions) and a tick request, which only wakes the
 daemon's loop (TickClock).
 Each POST is refused unless the Host and Origin are this server's and the form carries this process's CSRF
@@ -45,7 +46,7 @@ CLAIM_RUN = "/claim/run"
 TASK_ID = re.compile(r"[\w-]{1,64}")
 DECISION_ID = re.compile(r"\d{1,18}")
 ADDABLE = ("explore", "plan", "develop", "review", "checks", "pr", "ready", "learn")  # the add-step form's
-TASK_ACTIONS = ("retry", "pause", "resume", "stop", "tell", "redo", "ask", "add-step")
+TASK_ACTIONS = ("retry", "pause", "resume", "stop", "tell", "redo", "ask", "add-step", "accept", "close")
 MAX_FORM_BYTES = 65536
 STEP_LOG_LINES = 20
 QUESTION_CHARS = 200
@@ -943,20 +944,16 @@ def desk_items(decisions: list[dict], failed: list[dict], prs, csrf: str | None,
     for t in failed:
         age = age_since(t.get("updated_at"), now)
         quoted = esc(quote(str(t.get("id")), safe=""))
-        retry = ""
-        if csrf:
-            retry = (
-                f'<form method="post" action="/task/{quoted}/retry"><input type="hidden" name="csrf" value="{esc(csrf)}">'
-                '<button type="submit" class="btn btn-you">Retry from the failed step</button></form> '
-            )
+        at = f" at {t['failed_step']}" if t.get("failed_step") else ""
         items.append({
             "age": age,
             "lamp": "fail",
             "front": (
-                f'<div class="kind">{lamp("fail")}It failed {esc(fmt_age(age))} ago</div>'
-                f'<h2 id="next-h">Retry it, or look first</h2>{subject(t, "id")}'
-                f'<p class="what">{esc(one_line(t.get("reason")))}</p>'
-                f'<div class="acts">{retry}<a class="btn" href="/task/{quoted}">Open the task</a></div>'
+                f'<div class="kind">{lamp("fail")}It failed{esc(at)} {esc(fmt_age(age))} ago</div>'
+                f'<h2 id="next-h">Fix it, retry it, or close it</h2>{subject(t, "id")}'
+                f'<p class="what">{esc(one_line(t.get("reason")))}</p>{fix_line(t)}'
+                f'<div class="acts">{failed_actions(t, quoted, csrf)}<a class="btn btn-quiet" href="/task/{quoted}">'
+                "Open the task</a></div>"
             ),
             "row": (
                 f'<span class="ask"><a href="/task/{quoted}">Retry {esc(t.get("name") or t.get("id"))}</a></span>'
@@ -986,6 +983,39 @@ def desk_items(decisions: list[dict], failed: list[dict], prs, csrf: str | None,
         })
     dated = sorted((i for i in items if i["age"] is not None), key=lambda i: -i["age"])
     return dated + [i for i in items if i["age"] is None]
+
+
+def fix_line(task: dict) -> str:
+    """How to fix a failed task yourself: attach needs a terminal, so the command, to copy."""
+    ref = task.get("name") or task.get("id")
+    step = f"the failed {task['failed_step']} step" if task.get("failed_step") else "the failed step"
+    return (
+        f'<p class="fix">Fix it yourself: <code>cfl attach {esc(ref)}</code> opens {esc(step)} in your terminal;'
+        " what you change there continues the task.</p>"
+    )
+
+
+def failed_actions(task: dict, quoted: str, csrf: str | None) -> str:
+    """A failed task's buttons: Retry; Accept the failed checks and Close, each with its reason."""
+    if not csrf:
+        return ""
+    token = f'<input type="hidden" name="csrf" value="{esc(csrf)}">'
+    out = (
+        f'<form method="post" action="/task/{quoted}/retry">{token}'
+        '<button type="submit" class="btn btn-you">Retry the step</button></form> '
+    )
+    if task.get("can_accept"):
+        out += (
+            f'<form method="post" action="/task/{quoted}/accept" class="reasoned">{token}'
+            '<input type="text" name="answer" required placeholder="why the failed checks are fine" aria-label="Why accept">'
+            '<button type="submit" class="btn">Accept the checks</button></form> '
+        )
+    out += (
+        f'<form method="post" action="/task/{quoted}/close" class="reasoned">{token}'
+        '<input type="text" name="answer" required placeholder="what dealt with it" aria-label="Why close">'
+        '<button type="submit" class="btn btn-quiet">Close it</button></form> '
+    )
+    return out
 
 
 def subject(row: dict, key: str = "task_id") -> str:
@@ -1279,16 +1309,18 @@ def render_task(
         )
         main.append(f'<section id="waiting" class="regions" aria-label="Waiting for you">{cards}</section>')
     if state == "failed":
-        retry = ""
-        if csrf:
-            retry = (
-                f'<form method="post" action="/task/{quoted}/retry">{token}'
-                '<button type="submit" class="btn btn-you">Retry from the failed step</button></form>'
-                '<span class="quiet">It keeps the worktree, branch and earlier runs.</span>'
-            )
+        ran = [s for s in detail["steps"] if s.get("step") not in ("linear", "recheck")]
+        checks = {s.get("unit_id"): s for s in ran if s.get("step") == "checks" and s.get("state") == "finished"}
+        shown = task | {  # each unit's latest checks: failed and not accepted yet
+            "failed_step": ran[-1]["step"] if ran else None,
+            "can_accept": any(c.get("checks_passed") is False and not c.get("checks_accepted") for c in checks.values()),
+        }
+        at = f" at {shown['failed_step']}" if shown["failed_step"] else ""
         main.append(
-            f'<section id="failed" aria-label="It failed"><div class="front fail"><div class="kind">{lamp("fail")}It failed</div>'
-            f'<p class="what">{esc(task.get("reason"))}</p><div class="acts">{retry}</div></div></section>'
+            f'<section id="failed" aria-label="It failed"><div class="front fail"><div class="kind">{lamp("fail")}'
+            f'It failed{esc(at)}</div><p class="what">{esc(task.get("reason"))}</p>{fix_line(shown)}'
+            f'<div class="acts">{failed_actions(shown, quoted, csrf)}</div>'
+            '<p class="quiet">Retry keeps the worktree, branch and earlier runs.</p></div></section>'
         )
     if live is not None:
         main.append(section("live-log", "Live log", f'<pre class="log">{esc(detail.get("log_tail"))}</pre>'))
@@ -2004,7 +2036,9 @@ def make_handler(dsn: str | None, csrf: str, clock: TickClock | None = None, fee
                     raise ops.Refused(f"no project {project!r}")
                 report = restart.read_report(os.getpid())
                 status = ops.status(conn)
-                failed = ops.tasks(conn, "failed")["tasks"]
+                acts = {f["id"]: f for f in ops.failed(conn)}  # the step each failed at, what can be done
+                failed = [t | {k: acts.get(t["id"], {}).get(k) for k in ("failed_step", "can_accept", "actions")}
+                          for t in ops.tasks(conn, "failed")["tasks"]]  # fmt: skip
                 ids = [t["id"] for name in (*ops.ACTIVE, "paused") for t in status["tasks_by_state"].get(name, [])]
                 return render_status(
                     status,
@@ -2110,6 +2144,12 @@ def make_handler(dsn: str | None, csrf: str, clock: TickClock | None = None, fee
                             if verb == "tell":  # the form's text is the developer's note
                                 ops.tell(conn, task_id, answer, ops.DASHBOARD_USER)
                                 return self.redirect(f"/task/{quote(task_id, safe='')}#notes")
+                            if verb == "accept":  # the form's text is the reason, which goes into the PR
+                                ops.accept_checks(conn, task_id, answer, ops.DASHBOARD_USER)
+                                return self.redirect(f"/task/{quote(task_id, safe='')}")
+                            if verb == "close":
+                                ops.close(conn, task_id, answer, ops.DASHBOARD_USER)
+                                return self.redirect(f"/task/{quote(task_id, safe='')}")
                             step = (fields.get("step") or [""])[0]
                             if verb == "redo":
                                 ops.redo(conn, task_id, step, answer.strip() or None, ops.DASHBOARD_USER)
