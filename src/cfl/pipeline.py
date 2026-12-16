@@ -136,6 +136,7 @@ class Settings:
     gates_off: frozenset[str] = frozenset()
     linear_sync: bool = False
     unit_steps: frozenset[str] = frozenset()  # your own steps (pipelines.yaml): per repo, rerun each round
+    rework_steps: frozenset[str] = frozenset()  # yours with on_fail: develop, which loop like checks
 
 
 @dataclass(frozen=True)
@@ -353,6 +354,8 @@ def _unit(snap: Snapshot, unit: Unit, steps: list[str]) -> Action | None:
             return action
         if loop and step == "checks" and (action := _checks_loop(snap, unit, rnd)) is not None:
             return action
+        if step in snap.settings.rework_steps and (action := _your_step_loop(snap, unit, step, rnd, loop)) is not None:
+            return action
         if step == "pr" and (action := _pr_loop(snap, unit, step_round, loop)) is not None:
             return action
     return None
@@ -433,6 +436,20 @@ def _checks_loop(snap: Snapshot, unit: Unit, rnd: int) -> Action | None:
         # checks again on the same code would only fail the same way
         return Start("develop", unit.id, rnd + 1)
     return Fail(f"checks failed after {rnd} rounds: {'; '.join(run.output.get('failures', []))}")
+
+
+def _your_step_loop(snap: Snapshot, unit: Unit, step: str, rnd: int, loop: bool) -> Action | None:
+    """Your step with `on_fail: develop` failed: develop gets another round with its output, as with failed
+    checks, up to limits.cycles (a retry after the last round gives one more); then the task fails."""
+    run = _last(snap, step, unit.id, rnd)
+    if run is None or run.output.get("passed", True):
+        return None
+    what = run.output.get("summary") or f"exit {run.output.get('exit_code')}: {run.output.get('command')}"
+    if not loop:
+        return Fail(f"{step} failed and the pipeline has no develop step to fix it: {what}")
+    if rnd < snap.settings.cycles or _retried(snap, run.id):
+        return Start("develop", unit.id, rnd + 1)
+    return Fail(f"{step} failed after {rnd} rounds: {what}")
 
 
 def _pr_loop(snap: Snapshot, unit: Unit, rnd: int, loop: bool) -> Action | None:

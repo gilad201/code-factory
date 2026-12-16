@@ -3,7 +3,8 @@
 It sees develop's commit: `{changed}` and `{changed:<glob>}` are the diff's files against the base, and a
 command whose placeholders all come out empty is skipped (as checks does). A repo not in the step's
 `repos` skips it. A failing command fails the step, so the task fails and a person can retry it, unless
-the step says `on_fail: continue`: then it finishes with passed false, and the PR says so.
+the step says `on_fail: continue`: then it finishes with passed false, and the PR says so; or `on_fail:
+develop`: it finishes with passed false and the pipeline gives develop another round with its output.
 """
 
 import subprocess

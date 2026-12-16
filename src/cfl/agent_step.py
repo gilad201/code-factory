@@ -9,7 +9,8 @@ read-only sandbox.
 
 It answers with a summary and findings, each with a severity. As in review, the harness decides: a blocking
 or should-fix finding fails the step, a nit doesn't. A failed step fails the task (retry it), unless the
-step says `on_fail: continue`: then it finishes with passed false and the PR lists the findings.
+step says `on_fail: continue`: then it finishes with passed false and the PR lists the findings; or `on_fail:
+develop`: develop gets another round to fix them (pipeline._your_step_loop).
 """
 
 import json

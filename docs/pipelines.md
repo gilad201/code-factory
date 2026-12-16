@@ -19,7 +19,7 @@ steps:
   security:
     run: semgrep --error --config auto {changed:*.py}
     timeout: 600         # seconds; default 1800
-    on_fail: fail        # fail (default): the task fails, retry it; continue: noted on the PR, goes on
+    on_fail: develop     # fail (default): the task fails; continue: noted on the PR, goes on; develop: develop fixes it
     repos: [acme/api]    # only these repos run it; default every repo
   a11y:
     prompt: prompts/a11y.md   # a model with your prompt (relative to ~/.code-factory)
@@ -39,8 +39,14 @@ changes, or what is wrong with it.
   in FACTORY.md checks. A command whose placeholders all come out empty is skipped. A repo's mise
   toolchain is used when it pins one.
 - **Failing:** with `on_fail: fail`, a non-zero exit fails the step and the task, with the command's
-  last lines in the error. Fix the cause and `cfl retry` the task. With `on_fail: continue`, the step
-  finishes and the PR lists it under "Your steps" as failed and let through.
+  last lines in the error. The task waits for you: `cfl attach` it to fix the cause, or `cfl retry` it.
+  With `on_fail: continue`, the step finishes and the PR lists it under "Your steps" as failed and let
+  through.
+- **Sent back to develop:** with `on_fail: develop`, a failure works like failed `checks`: develop gets
+  another round with the step's output (the command and its last lines, or an agent step's findings),
+  then review, checks and your steps run again. After `limits.cycles` rounds the task fails and waits
+  for you; a retry then gives develop one more round. Use it for failures develop can fix (a scanner, a
+  linter, an agent review), not for ones it can't (credentials, a flaky service).
 - **Trust:** the command comes from your own file and runs as you, like the commands in FACTORY.md.
 
 ## Agent steps
@@ -54,7 +60,8 @@ pass, a docs check.
   text and develop's brief; and your notes (`cfl tell`), like any model step.
 - **Its verdict:** it answers with a summary and findings, each `blocking`, `should-fix` or `nit`. As in
   review, the factory decides: a blocking or should-fix finding fails the step, nits don't. `on_fail`
-  works as for commands. With `continue`, the PR lists the findings under "Your steps".
+  works as for commands. With `continue`, the PR lists the findings under "Your steps"; with `develop`,
+  develop fixes them in another round.
 - **Model and cost:** `model` takes any backend (`opus`, `codex:<model>`); without it, the task's review
   model. A run is capped by `limits.run_cost_usd.review` and the step's `timeout`. `cfl doctor` checks the
   CLI of the backend it names.

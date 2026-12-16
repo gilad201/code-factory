@@ -10,7 +10,7 @@ import pytest
 from test_develop_checks import FIXED, TEST, coder, repo, unit_ctx  # noqa: F401  (repo is a fixture)
 
 from cfl import agent_step, claude, codex, config, doctor, ops, pipelines, pr, review, steps
-from cfl.pipeline import DEFAULT_PIPELINES, Run, Settings, Snapshot, Start, Task, Unit, Wait, next_step
+from cfl.pipeline import DEFAULT_PIPELINES, Fail, Run, Settings, Snapshot, Start, Task, Unit, Wait, next_step
 
 GOOD = """
 pipelines:
@@ -124,6 +124,29 @@ def test_a_failed_step_of_yours_fails_the_task_like_any_step():
     runs = [Run(next(ids), "classify", "finished"), run("develop", output={"changed": True}), run("checks", output={"passed": True})]
     (action,) = nxt([*runs, run("security", state="failed", error="security failed (exit 1)")])
     assert type(action).__name__ == "Fail" and "security" in action.reason
+
+
+REWORK = Settings(unit_steps=frozenset({"security"}), rework_steps=frozenset({"security"}))
+FOUND = {"passed": False, "exit_code": 1, "command": "semgrep x.py"}
+
+
+def test_on_fail_develop_sends_a_failure_back_to_develop_then_fails_after_the_last_round():
+    classify = Run(next(ids), "classify", "finished")
+    first = [run("develop", output={"changed": True}), run("checks", output={"passed": True}), run("security", output=FOUND)]
+    assert nxt([classify, *first], REWORK) == [Start("develop", 1, 2)]
+    assert nxt([classify, *first]) == [Start("pr", 1, 1)], "with on_fail: continue it goes on"
+    second = [run("develop", 2, output={"changed": True}), run("checks", 2, output={"passed": True})]
+    assert nxt([classify, *first, *second], REWORK) == [Start("security", 1, 2)]
+    last = run("security", 2, output=FOUND)
+    assert nxt([classify, *first, *second, last], REWORK) == [Fail("security failed after 2 rounds: exit 1: semgrep x.py")]
+    fixed = run("security", 2, output={"passed": True})
+    assert nxt([classify, *first, *second, fixed], REWORK) == [Start("pr", 1, 2)]
+    runs = (classify, *first, *second, last)
+    retried = Snapshot(Task("t-1", "ready", PIPE, retried_after=last.id), (U,), runs, settings=REWORK)
+    assert next_step(retried) == [Start("develop", 1, 3)], "a retry gives develop one more round"
+    agent = run("security", output={"passed": False, "summary": "an unescaped query"})
+    no_develop = Snapshot(Task("t-1", "running", ("security", "pr")), (U,), (classify, agent), settings=REWORK)
+    assert next_step(no_develop) == [Fail("security failed and the pipeline has no develop step to fix it: an unescaped query")]
 
 
 def test_the_handler_is_built_in_or_yours():
@@ -263,3 +286,21 @@ def test_doctor_names_a_broken_file(tmp_path):
     assert check.ok and "feature" in check.detail and "security" in check.detail
     write(bad("[develop, deploy]"))
     assert not {c.name: c for c in doctor.machine(ok, tmp_path, repos={})}["pipelines"].ok
+
+
+def test_on_fail_develop_finishes_and_develops_next_round_is_told_what_it_found(conn, repo):  # noqa: F811
+    from cfl import develop
+
+    write(GOOD.replace("on_fail: fail", "on_fail: develop"))
+    assert pipelines.load().rework_steps == {"security"}
+    ctx = developed(conn)
+    out = steps.handler("security")(ctx).output
+    assert out["passed"] is False and out["on_fail"] == "develop"
+    conn.execute("UPDATE steps SET state = 'finished', output = %s WHERE id = %s", (json.dumps(out), ctx.step_id))
+    step_id = conn.execute(
+        "INSERT INTO steps (task_id, unit_id, step, round) VALUES (%s, %s, 'develop', 2) RETURNING id", (ctx.task_id, ctx.unit_id)
+    ).fetchone()[0]
+    ask, seen = coder({"src/calc.py": FIXED})
+    develop.run(steps.Context(conn, ctx.task_id, ctx.unit_id, step_id, 2, ctx.cwd), ask=ask, log=lambda _: None)
+    prompt = seen[0][0]
+    assert '"failed_steps"' in prompt and '"step": "security"' in prompt and "TODO: tidy" in prompt
