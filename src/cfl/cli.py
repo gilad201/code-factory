@@ -1,6 +1,7 @@
 """cfl: code-factory local mode."""
 
 import argparse
+import importlib.metadata
 import json
 import os
 import signal
@@ -598,6 +599,7 @@ def _daemon_pid() -> int | None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="cfl", description=__doc__)
+    parser.add_argument("--version", action="version", version=f"cfl {importlib.metadata.version('factory-floor')}")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("up", help="start the state, apply the schema, start the daemon").set_defaults(func=up)
     p = sub.add_parser(
