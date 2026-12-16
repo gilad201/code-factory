@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-16
+
+### Changed
+
+- The board: a row behind the front card is one short line (for example `table-output: splitbill-try #5 is
+  ready for review`), a lane waiting for you says what for (`waits for you to merge splitbill-try #6`,
+  `waits for you to approve the plan`), and the factory's state sits in two rows, the second quieter
+  (safe to restart, claims, today's cost).
+
 ## [0.2.0] - 2026-12-16
 
 ### Added
@@ -106,7 +115,8 @@ The first public release. Install it with `uv tool install factory-floor`; the c
   when it finds them. Docker and an external `CFL_DSN` work too.
 - Apache-2.0. CI on GitHub Actions (lint, tests against Postgres, build), and a tag-triggered PyPI release.
 
-[Unreleased]: https://github.com/gilad201/code-factory/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/gilad201/code-factory/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/gilad201/code-factory/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/gilad201/code-factory/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/gilad201/code-factory/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/gilad201/code-factory/releases/tag/v0.1.0
