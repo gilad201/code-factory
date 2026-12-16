@@ -51,9 +51,12 @@ MODEL_RUNS = (
     " FROM events WHERE kind = 'inputs_synced' AND data ? 'cost_usd')"
 )
 # The step a task is at: its running step, else the one it ran last (beside-the-pipeline runs left out).
+# where a task is: the running step, else the latest step run; a done task passed them all, so its last step
+# (after a rework round the latest run can be ready, though learn ran before it)
 AT_STEP = (
-    "(SELECT s.step FROM steps s WHERE s.task_id = t.id AND s.step NOT IN ('linear', 'recheck')"
-    " ORDER BY s.state = 'running' DESC, s.id DESC LIMIT 1)"
+    "(CASE WHEN t.state = 'done' AND cardinality(t.pipeline) > 0 THEN t.pipeline[cardinality(t.pipeline)]"
+    " ELSE (SELECT s.step FROM steps s WHERE s.task_id = t.id AND s.step NOT IN ('linear', 'recheck')"
+    " ORDER BY s.state = 'running' DESC, s.id DESC LIMIT 1) END)"
 )
 TASK_COLUMNS = (
     f"t.id, t.name, t.title, t.state, t.reason, t.kind, t.repos, t.pipeline, {AT_STEP} AS at_step, t.created_at, t.updated_at,"
@@ -267,6 +270,8 @@ def task(conn: psycopg.Connection, task_id: str, log_lines: int = 20, step_log_l
     ).fetchone()[0]
     at = next((r["step"] for r in runs if r["state"] == "running" and r["step"] not in ("linear", "recheck")), None)
     at = at or next((r["step"] for r in reversed(runs) if r["step"] not in ("linear", "recheck")), None)
+    if row.get("state") == "done" and row.get("pipeline"):
+        at = row["pipeline"][-1]  # it passed them all (after a rework round the latest run can be ready): AT_STEP
     return {
         "task": _jsonable(row) | {"position": position(row.get("pipeline"), at)},
         "units": [_jsonable(u) for u in units],

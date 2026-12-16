@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A done task shows its last step (`8/8 learn`), not the ready step of a rework round that came after learn.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added
