@@ -466,7 +466,7 @@ def record_explanation(
     conn: psycopg.Connection,
     decision_id: int,
     explanation: dict | None,
-    answer: claude.Answer | None,
+    answer: "claude.Answer | None",
     error: str | None = None,
 ) -> bool:
     """Write a decision's explanation, or that it failed, once: a second writer changes nothing."""

@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/gilad201/code-factory/actions/workflows/ci.yml/badge.svg)](https://github.com/gilad201/code-factory/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-![Python 3.14](https://img.shields.io/badge/python-3.14-blue.svg)
+![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue.svg)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
 
 A local code factory for your software projects. It takes a task (a sentence, a GitHub or Linear issue, a
@@ -65,8 +65,8 @@ with a real bug and a missing feature, and a FACTORY.md ready to go.
 ## Requirements
 
 macOS or Linux, [Claude Code](https://claude.com/claude-code) (`claude`, logged in),
-[GitHub CLI](https://cli.github.com) (`gh`, logged in), [uv](https://docs.astral.sh/uv/) (it fetches Python 3.14,
-which cfl needs; pip on an older Python only says "No matching distribution"), and Postgres
+[GitHub CLI](https://cli.github.com) (`gh`, logged in), [uv](https://docs.astral.sh/uv/) (it fetches Python
+when yours is older than 3.13; pip on an older Python only says "No matching distribution"), and Postgres
 (`brew install postgresql@17` or `apt install postgresql`; cfl runs its own server, no setup) or Docker.
 `cfl doctor` checks Postgres, `claude`, `gh` and git.
 

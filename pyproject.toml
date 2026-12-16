@@ -14,11 +14,12 @@ classifiers = [
     "Operating System :: MacOS",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Topic :: Software Development",
     "Topic :: Software Development :: Quality Assurance",
 ]
-requires-python = ">=3.14"
+requires-python = ">=3.13"
 dependencies = [
     "psycopg[binary]>=3.2",
     "pyyaml>=6.0",

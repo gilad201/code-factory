@@ -50,7 +50,7 @@ def _read(path: Path) -> str:
 def _package_scripts(repo_dir: Path) -> dict:
     try:
         scripts = json.loads(_read(repo_dir / "package.json") or "{}").get("scripts") or {}
-    except ValueError, AttributeError:
+    except (ValueError, AttributeError):
         return {}
     return scripts if isinstance(scripts, dict) else {}
 

@@ -263,7 +263,7 @@ def money(value) -> str:
     """A notional cost in dollars, to the cent (a fraction of a cent shows as <$0.01)."""
     try:
         amount = float(value or 0)
-    except TypeError, ValueError:
+    except (TypeError, ValueError):
         return esc(value)
     return "<$0.01" if 0 < amount < 0.005 else f"${amount:.2f}"
 
@@ -1875,7 +1875,7 @@ def options_text(options) -> str:
 def age_since(iso, now: datetime) -> int | None:
     try:
         return int((now - datetime.fromisoformat(iso)).total_seconds())
-    except TypeError, ValueError:
+    except (TypeError, ValueError):
         return None
 
 

@@ -12,7 +12,7 @@ Commands and settings in one table: [README.md](../README.md). The FACTORY.md fo
 
 - `claude`, logged in.
 - `gh`, logged in (`gh auth login`).
-- `uv`, Python 3.14 (uv installs it).
+- `uv`, Python 3.13 or newer (uv installs it).
 - Postgres server binaries (`brew install postgresql@17`, or `apt install postgresql`), or Docker.
   cfl runs its own server either way: nothing to configure.
 - Your project's repos checked out side by side in one folder, for example `~/code/myproject/`.

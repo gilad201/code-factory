@@ -75,7 +75,7 @@ def run_try(args: argparse.Namespace) -> int:
                 raise try_it.Refused("no terminal to ask in: `cfl try --remove --yes` removes without asking")
             return try_it.remove(ask=None if args.yes else ask)
         return try_it.run(lambda: up(args), ask=ask, yes=args.yes, repo=args.repo, task=args.task)
-    except EOFError, KeyboardInterrupt:
+    except (EOFError, KeyboardInterrupt):
         print("\ncfl: cancelled; nothing was submitted", file=sys.stderr)
         return 1
     except (try_it.Refused, onboard.Refused, config.Invalid) as error:
@@ -632,7 +632,7 @@ def _daemon_pid() -> int | None:
     try:
         pid = int(pidfile().read_text())
         os.kill(pid, 0)
-    except FileNotFoundError, ValueError, ProcessLookupError, PermissionError:
+    except (FileNotFoundError, ValueError, ProcessLookupError, PermissionError):
         return None
     return pid
 
