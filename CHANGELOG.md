@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
 ### Added
 
 - A new dashboard look, from a style guide (`docs/design/style-guide.md`). The main page is a board: the
@@ -43,7 +45,7 @@ All notable changes to this project are documented here. The format follows
   command and MCP tool that takes a task takes its name too, and status, the dashboard and notifications
   show it. `cfl up` names the tasks from before names from their titles.
 - Where a task is in its pipeline, as `step 2/10 · plan`: in `cfl status`, `cfl status ID` (the pipeline
-  with the current step marked), the MCP's status, and the dashboard's lists, Running now and task page.
+  with the current step marked), the MCP's status, and the dashboard.
 
 ## [0.1.1] - 2026-12-15
 
@@ -104,6 +106,7 @@ The first public release. Install it with `uv tool install factory-floor`; the c
   when it finds them. Docker and an external `CFL_DSN` work too.
 - Apache-2.0. CI on GitHub Actions (lint, tests against Postgres, build), and a tag-triggered PyPI release.
 
-[Unreleased]: https://github.com/gilad201/code-factory/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/gilad201/code-factory/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/gilad201/code-factory/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/gilad201/code-factory/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/gilad201/code-factory/releases/tag/v0.1.0
