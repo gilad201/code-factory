@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
 ### Added
 
 - `cfl status --project ID` lists one project's tasks, and `cfl status --json` prints the tasks (id, name, state,
@@ -135,7 +137,8 @@ The first public release. Install it with `uv tool install factory-floor`; the c
   when it finds them. Docker and an external `CFL_DSN` work too.
 - Apache-2.0. CI on GitHub Actions (lint, tests against Postgres, build), and a tag-triggered PyPI release.
 
-[Unreleased]: https://github.com/gilad201/code-factory/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/gilad201/code-factory/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/gilad201/code-factory/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/gilad201/code-factory/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/gilad201/code-factory/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/gilad201/code-factory/compare/v0.1.0...v0.1.1
