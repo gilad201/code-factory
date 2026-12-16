@@ -371,7 +371,7 @@ def test_pages_push_updates_by_script_and_load_nothing_external():
         assert "http-equiv" not in html, "no timed reload: the page is pushed what changed"
         assert OWN in html
         assert live_of(html) in ("state", "tick")
-        assert '<a class="refresh" href=""' in html and 'id="cfl-updates"' in html
+        assert '<a class="refresh btn btn-small btn-quiet" href=""' in html and 'id="cfl-updates"' in html
     for html in list_pages():
         assert "<form" not in own(html) and "<button" not in own(html)
     for html in decision_pages():
@@ -466,10 +466,9 @@ def test_a_plan_decision_page_leads_with_the_task_and_folds_the_raw_plan():
     d = decision_of("plan_approval", output, ["approve", "reject"], explanation=explanation)
     html = dashboard.render_decision(d, "tok")
 
-    lead = html.split("</h1>", 1)[1]
-    assert lead.startswith('<div class="card story">')
-    first = block(lead, '<p class="lead">', "</p>")
-    assert "Approve the plan" in first and 'href="/task/t-1"' in first
+    story = block(html, '<div class="front story">', "</p>")
+    assert "<h1>Approve the plan</h1>" in story and 'href="/task/t-1"' in story
+    assert html.index('<div class="front story">') < html.index("<main>") + 40, "the story leads the page"
     units = " ".join(re.findall(r'<ol class="numbered">(.*?)</ol>', html, re.DOTALL))
     for shown in ("acme/a", "do A", "acme/b", "do B", "(after acme/a)"):
         assert shown in units, shown
@@ -480,7 +479,7 @@ def test_a_plan_decision_page_leads_with_the_task_and_folds_the_raw_plan():
     assert "<h2>In short</h2>" not in html and "<h2>Plan</h2>" not in html
     folded = "<summary>Full plan (markdown)</summary>"
     assert "RAW PLAN" in html and "RAW PLAN" not in html.split(folded)[0]
-    assert html.index("My view") < html.index('<div class="actions">') < html.index('<textarea name="answer">')
+    assert html.index("My view") < html.index('<div class="options actions">') < html.index('<textarea name="answer">')
 
 
 TWO_UNITS = [
@@ -502,13 +501,12 @@ def storied(summary=("Planned two units.", "Dashboard: story card on top"), opti
 
 def test_a_decision_page_has_one_heading_and_a_three_line_story():
     html = dashboard.render_decision(storied(), "tok")
-    assert "<h1>Decision 1: Fix x (t-1)</h1>" in html
-    after = html.split("</h1>", 1)[1]
-    assert "Fix x" not in after
-    story = block(html, '<div class="card story">', "</div>")
+    assert html.count("<h1") == 1 and "<h1>Approve the plan</h1>" in html
+    assert html.split("<main>", 1)[1].count("Fix x") == 1, "the task's title is shown once, beside its name"
+    story = block(html, '<div class="front story">', "</div></div>")
     assert story.count("<p") == 3
     first, second, third = re.findall(r"<p[^>]*>.*?</p>", story, re.DOTALL)
-    assert "Approve the plan" in first and 'href="/task/t-1"' in first
+    assert "Fix x" in first and 'href="/task/t-1"' in first
     assert "So far:" in second and "Planned two units." in second
     assert "Decide now:" in third and "Approving starts develop." in third
     assert "Two units." not in html.split("<summary>Full step output (JSON)</summary>")[0]
@@ -531,11 +529,11 @@ def test_changes_and_short_questions_come_before_my_view_and_the_rest_is_folded(
     assert "Long question one" in html.split("<summary>Questions in full</summary>")[1]
     assert "do A" not in html.split("<summary>What the step produced</summary>")[0]
     marks = [
-        '<div class="card story">',
+        '<div class="front story">',
         "<h2>What changes</h2>",
         opened,
         "My view",
-        '<div class="actions">',
+        '<div class="options actions">',
         '<textarea name="answer">',
         "<summary>What the step produced</summary>",
     ]
@@ -554,7 +552,7 @@ def test_options_are_a_for_against_table_with_a_legend():
     assert "<th>Option</th><th>For</th><th>Against</th>" in folded
     assert '<span class="pro">fast<br>cheap</span>' in folded and '<span class="con">risky</span>' in folded
     reject = folded.split("<strong>reject</strong>")[1]
-    assert '<span class="muted">none</span>' in reject
+    assert '<span class="quiet">none</span>' in reject
     assert "Green: for. Red: against." in folded
     assert "+ fast" not in html
 
@@ -579,10 +577,10 @@ def suggesting(text, **changes):
 def test_a_suggested_answer_gets_a_send_it_box():
     html = dashboard.render_decision(suggesting(SUGGESTED), "tok")
     assert f'<textarea name="answer" class="suggested">{SUGGESTED}</textarea>' in html
-    assert "Send it" in html and 'type="submit" class="btn btn-primary">Send it</button>' in html
+    assert "Send it" in html and 'type="submit" class="btn btn-you">Send it</button>' in html
     assert html.count(FORM) == 4, "approve, reject, Send it, free text"
     assert html.index("My view") < html.index('class="suggested"')
-    assert html.index('class="suggested"') < html.index('<div class="actions">') < html.index('<textarea name="answer">')
+    assert html.index('class="suggested"') < html.index('<div class="options actions">') < html.index('<textarea name="answer">')
     assert html.index('class="suggested"') < html.index("<h2>Your answer</h2>")
     answered = suggesting(SUGGESTED, answer="approve", answered_by="dashboard-user", answered_at="2026-11-22")
     done = dashboard.render_decision(answered, "tok")
@@ -594,7 +592,7 @@ def test_a_suggested_answer_without_a_view_line_leads_the_choices():
     d["explanation"]["recommendation"] = ""
     html = dashboard.render_decision(d, "tok")
     assert "My view" not in html
-    assert html.index('class="suggested"') < html.index('<div class="actions">')
+    assert html.index('class="suggested"') < html.index('<div class="options actions">')
 
 
 def test_no_suggested_answer_no_send_it_button():
@@ -666,7 +664,7 @@ def test_a_review_dispute_page_shows_each_finding_on_one_line_then_develops_repl
     assert "(already on base)" in second
     reply = "<h3>Develop's reply</h3><p>Added the test; F2 predates this change</p>"
     assert html.index(reply) > html.index("</ul>", html.index('<ul class="findings">'))
-    actions = block(html, '<div class="actions">', "</div>")
+    actions = block(html, '<div class="options actions">', "</div>")
     assert 'value="ship"' in actions and 'value="another_round"' in actions
     none = dashboard.render_decision({**d, "develop_reply": None}, "tok")
     assert "develop left no summary" in none
@@ -728,8 +726,8 @@ def test_closed_is_its_own_filter_apart_from_failed():
     listing = hostile_listing()
     listing["counts"] = dict.fromkeys(ops.ENDED_STATES, 0) | {"failed": 2, "closed": 3}
     html = dashboard.render_history(listing, [])
-    assert re.search(r'<a class="chip" href="/history\?state=closed">closed <span class="count">3</span></a>', html)
-    assert re.search(r'<a class="chip" href="/history\?state=failed">failed <span class="count">2</span></a>', html)
+    assert re.search(r'<a class="chip" href="/history\?state=closed">closed <span class="n count">3</span></a>', html)
+    assert re.search(r'<a class="chip" href="/history\?state=failed">failed <span class="n count">2</span></a>', html)
 
 
 def test_a_task_links_its_linear_issue_and_only_a_linear_url_becomes_a_link():
@@ -757,29 +755,63 @@ def section_of(html, start, end):
     return html[html.index(f'id="{start}"') : html.index(f'id="{end}"')]
 
 
-def test_the_main_page_tells_what_runs_first():
+def test_the_board_puts_your_desk_first_then_the_line():
     html = list_pages()[0]
-    order = [html.index(f'id="{s}"') for s in ("factory", "running-now", "needs-you", "up-next")]
+    order = [html.index(f'id="{s}"') for s in ("factory", "needs-you", "finished", "line", "also-running")]
     assert order == sorted(order)
     for gone in ('id="tick"', 'id="claims"', 'id="all-tasks"', 'id="prs"', 'class="tile'):
         assert gone not in html, gone
-    assert "finished-and-gone" not in html
-    factory, running, needs, up_next = (html[a:b] for a, b in zip(order, [*order[1:], len(html)], strict=True))
+    assert "finished-and-gone" not in html, "a done task is on the board only in Finished today"
+    factory, needs, _, line, side = (html[a:b] for a, b in zip(order, [*order[1:], len(html)], strict=True))
+    assert "1 of 3 slots" in factory and "Factory paused" in factory
     for shown in (
-        "develop · round 2", "6m", "&lt;/pre&gt;&lt;script&gt;alert(4)&lt;/script&gt;", 'href="/task/t-3#live-log"',
-        "Linear sync", 'href="/decision/1"', "claim sync",
+        "6m", "&lt;/pre&gt;&lt;script&gt;alert(4)&lt;/script&gt;", "acme/&lt;b&gt;x", "a&amp;b", 'href="/task/t-3"',
+        "Waiting for you", "Working", "Stopped", "Starting",
     ):  # fmt: skip
-        assert shown in running, shown
-    assert "1 step running now (1 of 3 slots)" in factory and "Factory: paused" in factory
+        assert shown in line, shown
+    starting = line.index('scope="colgroup">Starting<')
+    assert line.index('href="/task/t-4"') < starting < line.index('href="/task/t-5"'), "between steps works, ready starts"
+    assert 'href="/decision/1"' in side and "Reading the claims" in side
     assert 'href="/decision/1"' in needs and ESCAPED_ATTR in needs, "the failed task's reason is in needs you"
     assert "Approve the plan" in needs and 'href="javascript' not in html
-    assert "t-3" not in up_next and "t-4" in up_next and "t-5" in up_next
     assert "<form" not in html and "<button" not in html
+
+
+def test_the_board_says_the_day_in_one_sentence():
+    say = dashboard.say_today
+    assert say(0, 0, 0, 0, False) == "Nothing needs you. Nothing is on the line."
+    assert say(1, 0, 0, 0, False, on_line=1) == "<strong>1 thing needs you.</strong>"
+    assert say(3, 2, 1, 4, True, on_line=6) == (
+        "<strong>3 things need you.</strong> 2 tasks are working and 1 is starting. 4 finished today."
+        " The factory is paused."
+    )
+    assert say(0, 0, 2, 0, False, on_line=2) == "Nothing needs you. 2 tasks are starting."
+
+
+def test_a_lane_lights_the_station_its_task_is_at():
+    columns = dashboard.columns_for([["explore", "plan", "develop"], ["plan", "develop", "scan", "review"]])
+    assert columns == ["explore", "plan", "develop", "scan", "review"], "your own step sits after the one before it"
+    task = {"id": "t-1", "state": "waiting", "reason": "decision: plan_approval", "pipeline": ["plan", "develop", "review"],
+            "at_step": "plan"}  # fmt: skip
+    cells = dashboard.lane_cells(task, {"plan": "finished"}, columns, False)
+    assert 'aria-label="plan: approve"' in cells and "at-you" in cells
+    assert cells.count('<div class="station absent">') == 1, "explore isn't in this pipeline"
+    assert '<div class="station through"' in cells, "the track runs through scan, which it skips"
+    running = task | {"state": "running", "running_step": "develop", "running_seconds": 240}
+    cells = dashboard.lane_cells(running, {"plan": "finished"}, columns, False)
+    assert 'aria-label="plan: done"' in cells and 'aria-label="develop: 4m"' in cells and "at-run" in cells
+    failed = task | {"state": "failed", "at_step": "review"}
+    cells = dashboard.lane_cells(failed, {"plan": "finished", "develop": "finished", "review": "failed"}, columns, False)
+    assert 'aria-label="review: failed"' in cells and '<div class="station through passed">' in cells
+    ready = task | {"state": "ready", "at_step": None}
+    assert 'aria-label="plan: next"' in dashboard.lane_cells(ready, {}, columns, False)
+    new = {"id": "t-2", "state": "new", "pipeline": None}
+    assert "classifying…" in dashboard.lane_cells(new, {}, columns, False)
 
 
 def test_the_factory_bar_has_one_tick_line_and_a_claims_line():
     tick = dashboard.tick_line(hostile_tick(), "tok")
-    assert f"last tick {dashboard.fmt_age(4)} ago · next in 6s" in tick
+    assert f"last tick {dashboard.fmt_age(4)} ago, next in 6s" in tick
     assert tick.count('<form class="inline" method="post" action="/tick">') == 1 and 'value="tok"' in tick
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in tick and "<script" not in tick
     assert "a tick is requested" not in tick
@@ -788,10 +820,10 @@ def test_the_factory_bar_has_one_tick_line_and_a_claims_line():
     assert "no tick yet" in bare and "<form" not in bare
 
     line = dashboard.claims_line(hostile_claims(), False)
-    assert 'href="/claims"' in line and "2 claims · next run on the next tick" in line
+    assert 'href="/claims"' in line and "2 claims, next run on the next tick" in line
     quiet = [hostile_claims()[0], hostile_claims()[1] | {"requested": False, "due": False, "next_run_in": 900}]
-    assert "2 claims · next run in 10m" in dashboard.claims_line(quiet, False)
-    assert "1 claim · next run in 10m" in dashboard.claims_line(quiet[:1], False)
+    assert "2 claims, next run in 10m" in dashboard.claims_line(quiet, False)
+    assert "1 claim, next run in 10m" in dashboard.claims_line(quiet[:1], False)
     assert "no claims" in dashboard.claims_line([], False)
     assert "paused" in dashboard.claims_line(hostile_claims(), True)
 
@@ -808,8 +840,8 @@ def test_needs_you_lists_prs_that_need_a_person_once():
         "step_output": {"pr_url": url(10), "github_tier": "human-review"},
     }
     html = dashboard.render_status(hostile_status(), hostile_running(), [decision], [b, a, c])
-    needs = section_of(html, "needs-you", "up-next")
-    assert needs.count(f'href="{url(8)}"') == 1 and 'class="pr pr-needs-you"' in needs
+    needs = section_of(html, "needs-you", "finished")
+    assert needs.count(f'href="{url(8)}"') == 1
     assert needs.count(f'href="{url(10)}"') == 1, "the decision line"
     assert url(9) not in html
 
@@ -817,7 +849,7 @@ def test_needs_you_lists_prs_that_need_a_person_once():
     assert 'class="tab tab-on" href="/prs"' in page
     positions = [page.index(url(n)) for n in (8, 10, 9)]
     assert positions == sorted(positions) and url(11) not in page
-    for shown in ('class="pr pr-needs-you"', 'class="pr pr-in-pipeline"', 'href="/decision/5"'):
+    for shown in ('pr pr-needs-you"', 'pr pr-in-pipeline"', 'href="/decision/5"'):
         assert shown in page, shown
 
 
@@ -846,10 +878,10 @@ def test_the_pr_row_shows_the_recheck_with_main_and_a_failed_one_needs_you():
     page = dashboard.render_prs([failed, conflict, decided, plain, running, broken, none])
     assert "<th>main</th>" in page and page.index("<th>status</th>") < page.index("<th>main</th>") < page.index("<th>why</th>")
     for shown in (
-        "❌ fails with main abcdef1", 'class="tag tag-main-failed"', "⚔️ conflicts with main 1234567",
-        'class="tag tag-main-conflict"', "✅ passes with main aaaaaaa", 'class="tag tag-main-passed"',
-        "🔄 rechecking with main", 'class="tag tag-main-running"', "⚠️ recheck couldn't run",
-        'class="tag tag-main-broken"', 'class="tag tag-main-none"',
+        "fails with main abcdef1", 'tag-main-failed"', "conflicts with main 1234567",
+        'tag-main-conflict"', "passes with main aaaaaaa", 'tag-main-passed"',
+        "rechecking with main", 'tag-main-running"', "recheck couldn't run",
+        'tag-main-broken"', 'tag-main-none"',
         f'<a href="{comment}">comment</a>', 'title="main moved (abcdef1): checks fail; don&#x27;t merge this PR as is"',
     ):  # fmt: skip
         assert shown in page, shown
@@ -861,7 +893,7 @@ def test_the_pr_row_shows_the_recheck_with_main_and_a_failed_one_needs_you():
         "id": 6, "kind": "pr_human_review", "step_output": {"pr_url": url(11), "github_tier": "human-review"},
     }  # fmt: skip
     html = dashboard.render_status(hostile_status(), hostile_running(), [decision, other], [failed, conflict, decided, plain, none])
-    needs = section_of(html, "needs-you", "up-next")
+    needs = section_of(html, "needs-you", "finished")
     assert needs.count(f'href="{url(8)}"') == 1 and needs.count(f'href="{url(9)}"') == 1
     assert needs.count(f'href="{url(10)}"') == 2, "the decision line, and the PR line for its failed recheck"
     assert "main moved (7654321)" in needs
@@ -894,7 +926,7 @@ def test_task_labels_say_what_really_happens():
     assert label({"state": "done"}, False) == "done"
 
     up_next = list_pages()[0]
-    up_next = up_next[up_next.index('id="up-next"') :]
+    up_next = up_next[up_next.index('id="line"') :]
     assert "</span> running</span>" not in up_next
     assert "held: factory paused" in up_next, "hostile_status() is paused"
     detail = hostile_task()
@@ -905,7 +937,7 @@ def test_task_labels_say_what_really_happens():
 
 def test_safe_to_restart_is_the_cfl_status_line():
     html = dashboard.render_status(hostile_status(), hostile_running(), restart_text=ATTR)
-    factory = section_of(html, "factory", "running-now")
+    factory = section_of(html, "factory", "needs-you")
     assert ESCAPED_ATTR in factory
 
 
@@ -918,23 +950,23 @@ def test_history_lists_ended_tasks_and_merged_or_closed_prs():
 
     html = dashboard.render_history(hostile_listing(), [merged, open_pr])
     assert "actions/pull/11" in html and "actions/pull/8" not in html
-    chips = re.findall(r'class="chip[^"]*"[^>]*>(\w+) <span class="count">', html)
+    chips = re.findall(r'class="chip[^"]*"[^>]*>(\w+) <span class="n count">', html)
     assert chips == ["all", *ops.ENDED_STATES]
     assert 'href="/history?state=done&amp;page=1"' not in html and 'href="/history?state=done"' in html
     assert 'href="/history?state=done&amp;page=3"' in html
     assert tab_on(html, "/history")
 
 
-def test_every_pr_status_has_a_label_and_an_icon_and_a_closed_pr_shows_as_closed():
+def test_every_pr_status_has_a_label_and_a_lamp_and_a_closed_pr_shows_as_closed():
     assert set(dashboard.PR_KINDS) == set(ops.PR_STATUSES)
     badge = dashboard.pr_badge("closed")
-    assert 'class="pr pr-closed"' in badge and "🚫" in badge
+    assert 'pr pr-closed"' in badge and "lamp-off" in badge and "closed" in badge
 
 
 def test_the_claims_section():
     html = dashboard.render_claims(hostile_claims(), "tok")
     claims = html[html.index('id="claims"') : html.index("</main>")]
-    assert claims.count('<form method="post" action="/claim/run">') == 1, "the requested Slack row has none"
+    assert claims.count('action="/claim/run">') == 1, "the requested Slack row has none"
     assert 'name="csrf" value="tok"' in claims and 'name="key" value="linear"' in claims
     for shown in (
         "in ~10m", "every 15 min", "alert, bug", "all", "requested: on the next tick (reads back 1d 0h)", "5m ago",
@@ -977,9 +1009,9 @@ def tab_on(html, href):
     return f'<a class="tab tab-on" href="{href}" aria-current="page">' in html
 
 
-def test_every_page_has_the_colourful_theme_and_its_tab():
+def test_every_page_has_the_bar_its_tab_and_the_style_guides_lamps():
     for html in all_pages():
-        assert '<header class="topbar">' in html and 'nav class="tabs"' in html
+        assert '<header class="bar">' in html and 'nav class="places"' in html
         assert 'href="/theme?set=dark"' in html
     status, task, decisions, costs, prs, history, claims, decision, explaining = all_pages()
     tabs = (
@@ -992,21 +1024,23 @@ def test_every_page_has_the_colourful_theme_and_its_tab():
     assert 'class="tab tab-on"' not in dashboard.page("Not found", "<p>x</p>")
 
     style = dashboard.STYLE
-    for needed in (":root", "--accent", "@media (prefers-color-scheme: dark)", ':root[data-theme="dark"]'):
+    assert style == paths.DASHBOARD_CSS.read_text(encoding="utf-8")
+    for needed in (":root", "--ink", "--you", "@media (prefers-color-scheme: dark)", ':root[data-theme="dark"]',
+                   "prefers-reduced-motion"):  # fmt: skip
         assert needed in style, needed
-    assert "linear-gradient" in style
     for state in ops.TASK_STATES:
-        assert f".state-{state}" in style and state in dashboard.STATE_ICONS, state
+        assert f".lamp-{dashboard.STATE_LAMPS[state]}" in style, state
     for status in ops.PR_STATUSES:
-        assert f".pr-{status.replace('_', '-')}" in style, status
-        assert status in dashboard.PR_LABELS and status in dashboard.PR_ICONS, status
+        assert f".lamp-{dashboard.PR_LAMPS[status]}" in style and status in dashboard.PR_LABELS, status
     for banned in ("url(", "@import", "@font-face", "src", "http"):
         assert banned not in style, banned
-    assert set(dashboard.DECISION_LABELS) == set(dashboard.DECISION_ICONS) == set(store.QUESTIONS)
+    assert set(dashboard.DECISION_LABELS) == set(dashboard.DECISION_NOTES) == set(store.QUESTIONS)
     assert dashboard.DECISION_LABELS["pr_human_review"] == "Approve and merge the PR on GitHub"
+    for html in all_pages():
+        assert not re.search("[\U0001F300-\U0001FAFF\u2600-\u27BF]", own(html).replace(XSS, "")), "no emoji: lamps"
 
     assert 'class="btn btn-option"' in decision
-    assert '<button type="submit" class="btn btn-primary">Answer</button>' in decision
+    assert '<button type="submit" class="btn btn-go">Answer</button>' in decision
     assert decision.count(FORM) == 2
 
 
@@ -1025,9 +1059,11 @@ def test_a_task_page_shows_its_pipeline_and_what_waits_for_the_developer_first()
         {"id": i, "step": step, "round": 1, "state": state, "log_tail": f"{step} log\n"} for i, step, state in steps
     ]
     html = dashboard.render_task(detail)
-    for pill in ("finished\">classify", "finished\">plan", "running\">develop", "pending\">review"):
-        assert f'class="step step-{pill}' in html, pill
-    assert not re.search(r'class="step step-\w+">linear', html), "the linear sync isn't a pipeline step"
+    strip = dashboard.pipeline_strip(detail["task"], detail["steps"])
+    assert strip in html
+    for station in ('aria-label="plan: done"', 'aria-label="develop: ', 'class="station last"'):
+        assert station in strip, station
+    assert "linear" not in strip and "classify" not in strip, "only the task's own steps are stations"
     assert html.index("Waiting for you") < html.index('id="steps"')
     assert html.index('href="/decision/1"') < html.index('id="steps"')
     assert 'id="live-log"' in html and '<pre class="log">live line' in html
@@ -1064,7 +1100,7 @@ def test_every_page_updates_except_error_pages_and_a_refused_form():
         dashboard.page("Not found", "<p>x</p>", live=None),
     ):
         assert "<script" not in html and "cfl-live" not in html and "http-equiv" not in html
-        assert '<a class="refresh" href=""' in html, "a plain Refresh link works with scripts off"
+        assert '<a class="refresh btn btn-small btn-quiet" href=""' in html, "a plain Refresh link works with scripts off"
 
     live = dashboard.render_status(hostile_status(), hostile_running())
     stamped = dashboard.stamped(live, 7)
@@ -1138,8 +1174,8 @@ def test_the_change_feed_wakes_streams_and_ends_them_on_close():
 
 def test_the_decisions_page_is_one_card_per_decision():
     html = dashboard.render_decisions(hostile_decisions())
-    assert html.count('class="card"') == 2
-    assert html.count('class="btn btn-primary"') == 2
+    assert html.count('class="front"') == 2
+    assert html.count('class="btn btn-you"') == 2
     assert 'href="/decision/1"' in html and 'href="/decision/2"' in html
     assert "Answer a question" in html and "<table" not in html
 
@@ -1148,8 +1184,9 @@ def test_empty_sections_say_so_in_a_friendly_way():
     status = {"tasks_by_state": {}, "open_decisions": 0, "cost_today_usd": 0, "factory_paused": False}
     quiet = {"steps": [], "side": [], "slots_total": 3}
     html = dashboard.render_status(status, quiet)
-    for text in ("Nothing is running.", "Nothing is queued.", "Nothing needs you right now."):
+    for text in ("Nothing is on the line.", "Nothing has finished yet today."):
         assert re.search(rf'class="empty">[^<]*{re.escape(text)}', html), text
+    assert "Your plate is clear" in html and "Nothing needs you." in html
     assert "no tick yet" in html
     listing = {
         "tasks": [], "state": None, "page": 1, "per_page": 50, "total": 0,
@@ -1209,8 +1246,10 @@ def test_the_dashboard_serves_every_page_from_a_real_state(conn, server):
         assert response.headers["Content-Security-Policy"].startswith("default-src 'none'")
         pages[path] = response.read().decode()
     assert "needs an answer" in pages["/"] and "busy task" in pages["/"]
-    assert "long done" in pages["/history"] and "long done" not in pages["/"]
+    assert "long done" in pages["/history"] and "long done" in section_of(pages["/"], "finished", "line")
+    assert "long done" not in pages["/"].split('id="line"')[1], "ended work isn't on the line"
     assert "held: decision (plan_approval)" in pages["/"] and "develop" in pages["/"]
+    assert 'aria-label="develop: ' in pages["/"].split('id="line"')[1], "the running step's station is lit"
     assert "running - develop" in pages[f"/task/{running}"]
     assert "safe to restart: no, running:" in pages["/"]
     conn.execute("UPDATE steps SET state = 'finished' WHERE state = 'running'")
@@ -1468,7 +1507,7 @@ def test_tick_now_wakes_the_daemon_loop_and_writes_nothing(conn, server):
     before = counts(conn)
     clock = server.RequestHandlerClass.clock
     response, _ = post(server, "/tick", {"csrf": token})
-    assert response.status == 303 and response.getheader("Location") == "/#factory"
+    assert response.status == 303 and response.getheader("Location") == "/"
     assert clock.wake.is_set()
     assert counts(conn) == before
 
@@ -1584,10 +1623,10 @@ def test_the_theme_switch_sets_a_cookie_only(conn, server):
     assert response.status == 404 and response.getheader("Set-Cookie") is None
 
     _, dark = fetch("/", Cookie="cfl_theme=dark")
-    assert '<html data-theme="dark">' in dark
+    assert '<html data-theme="dark"' in dark
     for cookie in ('cfl_theme="><x', "cfl_theme=pink", None):
         _, bare = fetch("/", **({"Cookie": cookie} if cookie else {}))
-        assert "<html>" in bare and "data-theme" not in bare.split("<style>")[0], cookie
+        assert '<html lang="en">' in bare and "data-theme" not in bare.split("<style>")[0], cookie
     assert counts(conn) == before
 
 
@@ -1599,9 +1638,9 @@ def test_every_ended_task_is_on_history_by_state_and_paged(conn, server):
         " FROM generate_series(1, 60) AS g"
     )
     first = get(server, "/history?state=done").read().decode()
-    assert first.count('<a href="/task/') == 50 and "older" in first and "page=2" in first
+    assert first.count('<a class="name" href="/task/') == 50 and "Older" in first and "page=2" in first
     second = get(server, "/history?state=done&page=2").read().decode()
-    assert second.count('<a href="/task/') == 10 and "newer" in second
+    assert second.count('<a class="name" href="/task/') == 10 and "Newer" in second
     for path in ("/history?state=running", "/history?state=nope", "/history?page=x", "/history?page=0"):
         with pytest.raises(urllib.error.HTTPError) as error:
             get(server, path)
@@ -1616,7 +1655,7 @@ def test_with_several_projects_history_filters_by_project_and_shows_each_tasks_p
     assert 'href="/history?state=done"' in html, "every project: the state filter is kept"
     assert 'href="/history?state=done&amp;project=acme"' in html
     assert 'href="/history?state=failed&amp;project=demo"' in html, "the state chips keep the project"
-    assert "<th>project</th>" in html and "<td>demo</td>" in html
+    assert "<th>project</th>" in html and '<td><span class="tag">demo</span></td>' in html
 
 
 def test_with_one_project_there_is_no_project_filter_or_column():
@@ -1637,8 +1676,8 @@ def test_a_tasks_place_in_its_pipeline_shows_on_the_lists_and_its_page():
         "tasks": [task], "state": None, "page": 1, "per_page": 50, "total": 1, "counts": {"waiting": 1}, "among": ["waiting"],
     }  # fmt: skip
     assert "step 2/10 · plan" in dashboard.all_tasks(listing)
-    strip = dashboard.pipeline_strip(task | {"pipeline": ["plan"]}, [{"step": "classify", "state": "finished"}])
-    assert strip.startswith('<p class="muted">step 2/10 · plan</p>')
+    detail = {"task": task | {"pipeline": ["plan"]}, "units": [], "steps": [], "decisions": [], "cost_usd": 0}
+    assert "step 2/10 · plan" in dashboard.render_task(detail)
     assert dashboard.fmt_position("recheck") == "recheck" and dashboard.fmt_position("") == ""
 
 

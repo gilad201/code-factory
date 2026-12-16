@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A new dashboard look, from a style guide (`docs/design/style-guide.md`). The main page is a board: the
+  one thing that needs you now in front (with its button), the rest behind it oldest first, what finished
+  today with its PRs and cost, and the line, each open task as a lane of its steps with the one it's at lit
+  (running, waiting for you, failed, next) and filters by group and project. State is a lamp (shape and
+  colour) on every page instead of emoji; light and dark themes; the task page has its own lane.
 - Steering a task while it runs: `cfl tell ID TEXT` sends your note, which a running Claude plan, develop
   or review gets at its next tool call (the next run reads it otherwise), and each step says what it did
   about it. `cfl skip` / `cfl unskip` change the steps, even mid-run; skipping review or checks keeps the

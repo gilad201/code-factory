@@ -10,6 +10,7 @@ PACKAGE = Path(__file__).parent
 COMPOSE = PACKAGE / "compose.yaml"
 SCHEMA = PACKAGE / "schema.sql"
 IDIOMORPH = PACKAGE / "static" / "idiomorph.min.js"
+DASHBOARD_CSS = PACKAGE / "static" / "dashboard.css"  # the dashboard's styles: docs/design/style-guide.md
 
 
 def home() -> Path:

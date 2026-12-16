@@ -6,8 +6,8 @@ its repo has claimed an overlapping file (claims.py: the approved plan's files; 
 repo; a pr-review neither holds nor waits). A task that waits is `ready`, with the reason it waits.
 
 The daemon also serves the dashboard on 127.0.0.1:7600 (dashboard.py) and pushes changes to its open pages (the state's NOTIFY and
-each tick, over /events): its main page shows what runs now (safe
-to restart, the tick, the claims), what needs the developer and what is up next; /history lists what ended and
+each tick, over /events): its main page, the board, shows the factory (safe
+to restart, the tick, the claims), what needs the developer and each open task at its step; /history lists what ended and
 /claims lists the claims. It is read-only except answering a
 decision; retrying, pausing, resuming, stopping or steering a task (redo a step, ask it a question, add a
 step); running a claim now; and asking for a tick now
