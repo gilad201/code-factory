@@ -1,6 +1,7 @@
 """`cfl status` and its --state filter, and the task commands (retry, pause, resume, stop), against a real state."""
 
 import argparse
+import json
 import os
 from datetime import UTC, datetime
 
@@ -247,6 +248,42 @@ def test_a_task_from_before_projects_shows_its_repos_project(state, capsys, tmp_
     store.add_task(state, "no repos yet")
     out = shown(capsys)
     assert "[b] old one" in out and "[-] no repos yet" in out
+
+
+def two_projects(tmp_path, monkeypatch):
+    monkeypatch.delenv("CFL_REPOS_ROOT")
+    paths.home().mkdir(parents=True, exist_ok=True)
+    (paths.home() / "config.toml").write_text(
+        f'[projects.a]\nroot = "{tmp_path}"\nallow = ["acme/api"]\n[projects.b]\nroot = "{tmp_path}"\nallow = ["acme/web"]\n'
+    )
+
+
+@pytest.mark.pg
+def test_status_project_lists_only_that_projects_tasks_and_refuses_an_unknown_one(state, capsys, tmp_path, monkeypatch):
+    two_projects(tmp_path, monkeypatch)
+    mine = store.add_task(state, "in a", project="a")
+    theirs = store.add_task(state, "in b", project="b")
+    old = store.add_task(state, "old one in a", repos=["acme/api"])
+    out = shown(capsys, "--project", "a")
+    assert mine in out and old in out and theirs not in out
+    assert "no tasks that are failed and in project b" in shown(capsys, "-p", "b", "-s", "failed")
+    assert cli.main(["status", "--project", "nope"]) == 1
+    assert "nope" in capsys.readouterr().err
+
+
+@pytest.mark.pg
+def test_status_json_has_the_tasks_and_the_daemon_and_keeps_the_filters(state, capsys, tmp_path, monkeypatch):
+    two_projects(tmp_path, monkeypatch)
+    ids = seed(state)
+    state.execute("UPDATE tasks SET project = 'a' WHERE id = %s", (ids["failed"],))
+    data = json.loads(shown(capsys, "--json"))
+    assert {t["id"] for t in data["tasks"]} == set(ids.values())
+    assert set(data["tasks"][0]) == {"id", "name", "state", "reason", "title", "project", "at"}
+    assert data["daemon"]["running"] is False and data["daemon"]["safe_to_restart"] is True
+    assert data["daemon"]["line"].startswith("safe to restart: yes")
+    failed = json.loads(shown(capsys, "--json", "-s", "failed", "-p", "a"))["tasks"]
+    assert [(t["id"], t["state"], t["reason"], t["project"]) for t in failed] == [(ids["failed"], "failed", "boom", "a")]
+    assert json.loads(shown(capsys, "--json", "-s", "done", "-p", "a"))["tasks"] == []
 
 
 @pytest.mark.pg
