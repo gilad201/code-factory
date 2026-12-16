@@ -21,6 +21,7 @@ from cfl import (
     instructions,
     paths,
     projects,
+    sessions,
     steer,
     workspace,
 )
@@ -111,7 +112,7 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
     )
     answer = ask(
         prompt,
-        model=config.model_for(ctx.conn, ctx.task_id, "plan"),
+        model=(model := config.model_for(ctx.conn, ctx.task_id, "plan")),
         minimal=False,
         cwd=root,
         tools=TOOLS,
@@ -123,7 +124,7 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
         timeout=1800,
         log=log,
         inbox=notes,
-        keep_session=True,
+        **sessions.keep(ctx, root, model),
     )
     plan = answer.structured
     _sync_units(ctx, plan["units"])
@@ -140,7 +141,7 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
     plan["instructions_from"] = sources
     plan["read_at"] = read_at
     plan["denied_commands"] = list(answer.denied)
-    plan["session"] = {"id": answer.session_id, "cwd": str(root)} if answer.session_id else None
+    plan["session"] = sessions.of(answer, root)
     plan["markdown"] = markdown(plan)
     return Result(plan, answer.model, answer.cost_usd, answer.tokens_in, answer.tokens_out)
 

@@ -183,3 +183,70 @@ def test_on_exit_it_says_what_the_task_waits_for_and_that_no_message_means_no_no
     attach.run(task_id, ask=answers(), out=lines.append, sh=looked_only, summarize=summary(), quick_exit=0.0)
     assert "No message was sent in the session, so there is nothing to summarize." in lines
     assert lines[-1] == f"fix-split is resumed and waits for decision {decision} (checkpoint): `cfl decisions {decision}`."
+
+
+# A failed task: attach opens the step that failed, to fix it ----------------------------------------------------
+
+
+def failing(conn, task_id, unit, step, output=None, error="", reason="it failed"):
+    conn.execute(
+        "INSERT INTO steps (task_id, unit_id, step, state, output, error) VALUES (%s, %s, %s, 'failed', %s, %s)",
+        (task_id, unit, step, json.dumps(output) if output is not None else None, error),
+    )
+    store.set_state(conn, task_id, "failed", reason)
+
+
+def test_a_failed_command_step_opens_a_new_session_told_the_failure_and_your_fix_continues_the_task(conn, task):
+    task_id, _, unit = task
+    failing(conn, task_id, unit, "checks", {"command": "uv run pytest", "tail": "FAILED test_core.py::test_x"},
+            reason="checks failed after 2 rounds: test_x")  # fmt: skip
+    terminal, lines = Terminal(conn, task_id, {"core.py": "x = 3\n"}), []
+    assert attach.run("fix-split", ask=answers("", "n"), out=lines.append, sh=terminal, summarize=summary()) == 0
+    assert "--session-id" in terminal.argv and "--resume" not in terminal.argv and "plan" not in terminal.argv
+    message = terminal.argv[-1]
+    assert "failed at its checks step" in message and "FAILED test_core.py::test_x" in message and "uv run pytest" in message
+    assert "fix it here" in message and "checks failed after 2 rounds" in message
+    assert "Attaching to fix-split's failed checks step (a new session told the failure), you can edit" in lines[0]
+    by_you = conn.execute("SELECT model FROM steps WHERE task_id = %s AND step = 'develop' ORDER BY id DESC LIMIT 1", (task_id,))
+    assert by_you.fetchone() == ("person",)
+    assert conn.execute("SELECT state FROM tasks WHERE id = %s", (task_id,)).fetchone() == ("ready",), "it goes on"
+    assert not any("Retry" in line for line in lines), "a fix is no retry"
+
+
+def test_a_failed_claude_step_resumes_its_own_session_and_no_change_offers_a_retry(conn, task):
+    task_id, worktree, unit = task
+    folder = attach.sessions_root() / attach.re.sub(r"[^A-Za-z0-9]", "-", str(worktree))
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "s-review.jsonl").write_text("{}\n")
+    failing(conn, task_id, unit, "review", {"session": {"id": "s-review", "cwd": str(worktree)}},
+            error="ClaudeFailed: over the budget")  # fmt: skip
+    terminal, lines = Terminal(conn, task_id), []
+    assert attach.run("fix-split", ask=answers("n", "y"), out=lines.append, sh=terminal, summarize=summary()) == 0
+    assert terminal.argv[1:4] == ["--resume", "s-review", "--fork-session"] and "plan" not in terminal.argv
+    assert "over the budget" in terminal.argv[-1]
+    assert conn.execute("SELECT state FROM tasks WHERE id = %s", (task_id,)).fetchone() == ("ready",)
+    assert lines[-1] == "fix-split is retried: review runs again on the factory's next tick."
+
+
+def test_a_failed_plan_opens_read_only_and_saying_no_leaves_it_failed(conn, task):
+    task_id, _, _ = task
+    failing(conn, task_id, None, "plan", error="ClaudeFailed: no answer")
+    terminal, lines = Terminal(conn, task_id), []
+    assert attach.run("fix-split", ask=answers("n", ""), out=lines.append, sh=terminal, summarize=summary()) == 0
+    assert terminal.argv[terminal.argv.index("--permission-mode") + 1] == "plan", "plan has no worktree to fix"
+    assert "don't edit files" in terminal.argv[-1]
+    assert conn.execute("SELECT state FROM tasks WHERE id = %s", (task_id,)).fetchone() == ("failed",)
+    assert "stays failed" in lines[-1] and "cfl close fix-split" in lines[-1]
+
+
+def test_attach_names_review_and_your_agent_steps_too(conn, task):
+    task_id, worktree, unit = task
+    conn.execute(
+        "INSERT INTO steps (task_id, unit_id, step, state, output) VALUES (%s, %s, 'review', 'finished', %s)",
+        (task_id, unit, json.dumps({"session": {"id": "s-rev", "cwd": str(worktree)}})),
+    )
+    terminal = Terminal(conn, task_id)
+    attach.run("fix-split", "review", ask=answers("n"), out=lambda _: None, sh=terminal, summarize=summary())
+    assert terminal.argv[1:3] == ["--resume", "s-rev"] and terminal.argv[-1] == "plan", "review is read-only"
+    with pytest.raises(attach.Refused, match="attach to explore, plan, develop, review"):
+        attach.run("fix-split", "deploy", ask=answers(), out=lambda _: None, sh=terminal)

@@ -279,6 +279,7 @@ cfl status --state failed                                # only failed ones
 cfl status -s open                                       # everything not finished
 cfl status --project try                                 # one project's tasks
 cfl status --json                                        # the same as JSON, for scripts and status bars
+cfl attach <id>                                          # a failed task: open the step that failed and fix it yourself
 cfl retry <id>                                           # runs again from the step that failed (failed checks: develop again)
 cfl accept <id> --reason <why>                           # its failed checks are fine: open the PR anyway
 cfl pause <id>                                           # a running step finishes; nothing new starts
@@ -341,7 +342,16 @@ cfl close <id> --reason <why>                            # a failed or paused ta
   (a later `--explore` offers to continue it). The task waits while you're in. When you `/exit`:
   your develop changes are committed as a develop round by you (never a forbidden path), so review and
   checks run on them and the PR updates; then cfl writes what you found and decided as notes, which you
-  save, edit or drop. Explore, plan and develop keep their sessions for this; review's aren't kept.
+  save, edit or drop. Every Claude step keeps its session for this (explore, plan, develop, review and
+  your agent steps), a failed run too; `cfl attach ID review` and `cfl attach ID <your agent step>` open
+  read-only. The sessions are deleted once the task is over: closed, stopped, or done with no PR open.
+- **When a task fails**, the board, `cfl decisions` and your Claude's `decisions()` show it as something
+  for you, with the step it failed at and why. `cfl attach ID` opens that step to fix it: its own session
+  (a copy) when it kept one, else a new session told the failure (a command step, checks, a Codex run).
+  In a unit's worktree you can edit; when you `/exit`, your changes are committed as your develop round
+  and the task goes on: review, checks and your steps run again and the PR updates. Changed nothing? It
+  offers to retry the step as it is. Plan has no worktree, so a failed plan opens read-only. Or retry,
+  accept the failed checks (`cfl accept`), or close it, from the board or the terminal.
 
 ## 8. Make it yours
 

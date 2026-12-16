@@ -63,7 +63,10 @@ def build() -> MCPServer:
         `explanation_state` is `explaining` while it is being written): what it means, a short summary of what
         the step produced, a recommendation, a suggested_answer (the exact text it would send; empty when none),
         and each option's pros and cons. Also what the step produced; a
-        review_dispute carries `develop_reply`, develop's answer to the review."""
+        review_dispute carries `develop_reply`, develop's answer to the review. `failed`: the failed tasks, each
+        with the step it failed at, why, and the developer's actions: `fix` (`cfl attach`, in their terminal: it
+        opens the failed step to fix it, and the fix continues the task), retry, accept (failed checks), close.
+        Offer them; never pick one for the developer."""
         return call(ops.decisions)
 
     @server.tool()

@@ -8,7 +8,7 @@ to plan, add a note, or attach first. Plan reads its findings.
 
 import json
 
-from cfl import agents, config, instructions, steer, workspace
+from cfl import agents, config, instructions, sessions, steer, workspace
 from cfl.step_types import Context, Result
 
 TOOLS = ("Read", "Grep", "Glob")
@@ -69,7 +69,7 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
     prompt, wired, notes, text = steer.wire(ctx, prompt, SCHEMA, text)
     answer = ask(
         prompt,
-        model=config.model_for(ctx.conn, ctx.task_id, "explore"),
+        model=(model := config.model_for(ctx.conn, ctx.task_id, "explore")),
         minimal=False,
         cwd=root,
         tools=TOOLS,
@@ -81,12 +81,12 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
         timeout=1800,
         log=log,
         inbox=notes,
-        keep_session=True,
+        **sessions.keep(ctx, root, model),
     )
     found = answer.structured
     found["instructions_from"] = sources
     found["read_at"] = read_at
-    found["session"] = {"id": answer.session_id, "cwd": str(root)} if answer.session_id else None
+    found["session"] = sessions.of(answer, root)
     found["markdown"] = markdown(found)
     return Result(found, answer.model, answer.cost_usd, answer.tokens_in, answer.tokens_out)
 

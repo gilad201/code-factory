@@ -35,7 +35,7 @@ from pathlib import Path
 
 import yaml
 
-from cfl import agents, config, factory_md, instructions, steer, wording, workspace
+from cfl import agents, config, factory_md, instructions, sessions, steer, wording, workspace
 from cfl.step_types import Context, Result
 
 BASE_TOOLS = (
@@ -111,13 +111,13 @@ def run(ctx: Context, ask=agents.ask, log=print) -> Result:
             timeout=3600,
             log=log,
             inbox=notes,
-            keep_session=True,
+            **sessions.keep(ctx, ws.repo_dir, model),
         )
         pending, refused = _pending_claude(ws, stage, operator_paths(the_brief))
     finally:
         shutil.rmtree(stage, ignore_errors=True)  # gone before `git add -A`, whatever happened
     out = dict(answer.structured)
-    out["session"] = {"id": answer.session_id, "cwd": str(ws.repo_dir)} if answer.session_id else None
+    out["session"] = sessions.of(answer, ws.repo_dir)
     out["claude_pending"] = pending
     out["claude_refused"] = refused
     out["claude_summary"] = out.get("claude_summary") or ""

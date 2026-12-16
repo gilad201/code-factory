@@ -15,7 +15,7 @@ step says `on_fail: continue`: then it finishes with passed false and the PR lis
 import json
 from pathlib import Path
 
-from cfl import agents, config, develop, factory_md, pipelines, review, steer, workspace
+from cfl import agents, config, develop, factory_md, pipelines, review, sessions, steer, workspace
 from cfl.step_types import Context, Result
 
 SEVERITIES = review.SEVERITIES
@@ -73,10 +73,12 @@ def run(ctx: Context, name: str, ask=agents.ask, log=print) -> Result:
         timeout=step.timeout,
         log=log,
         inbox=notes,
+        **sessions.keep(ctx, repo_dir, model),
     )
     found = dict(answer.structured)
     blocking = [f for f in found["findings"] if f["severity"] != "nit"]
     out |= found | {"model": answer.model, "reviewed_sha": head, "passed": not blocking, "denied_commands": list(answer.denied)}
+    out["session"] = sessions.of(answer, repo_dir)
     if blocking and step.on_fail == "fail":
         shown = "\n".join(f"- {line(f)}" for f in blocking[:FAILURES_SHOWN])
         raise RuntimeError(f"{name} found {len(blocking)} problem(s): {found['summary']}\n{shown}")

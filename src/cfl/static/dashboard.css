@@ -252,6 +252,10 @@ pre.log { margin: 0; padding: var(--s3); max-height: 24rem; overflow: auto; back
 .front.fail::before { background: var(--fail); }
 .front.fail .kind { color: var(--fail-ink); }
 .front form { margin: 0; display: inline; }
+.front .fix { color: var(--ink-2); margin: 0 0 var(--s3); max-width: 52ch; font-size: 0.875rem; }
+.front .fix code { color: var(--ink); white-space: nowrap; user-select: all; }
+.front form.reasoned { display: inline-flex; gap: var(--s1); align-items: center; }
+.front form.reasoned input { padding: 0.3rem var(--s2); width: 13rem; max-width: 100%; }
 .queue .ask a { text-decoration: none; }
 .queue .ask a:hover { text-decoration: underline; }
 .panel > header a { font-size: 0.8125rem; color: var(--ink-2); }

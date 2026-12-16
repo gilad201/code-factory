@@ -72,6 +72,9 @@ def test_a_kept_session_has_no_no_persistence_flag_and_comes_back_with_its_id():
     gone = claude.ask("p", model="sonnet", popen=popen)
     assert "--no-session-persistence" not in seen[0] and "--no-session-persistence" in seen[1]
     assert (kept.session_id, gone.session_id) == ("s-9", None)
+    named = claude.ask("p", model="sonnet", popen=popen, keep_session=True, session_id="s-given")
+    assert seen[2][seen[2].index("--session-id") + 1] == "s-given", "its id known before it runs"
+    assert named.session_id == "s-9", "the reply's id wins (they are the same in a real run)"
 
 
 @pytest.mark.pg

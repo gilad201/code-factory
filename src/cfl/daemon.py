@@ -31,7 +31,7 @@ from pathlib import Path
 
 import psycopg
 
-from cfl import claims, config, dashboard, db, ops, pr, restart, store, workspace
+from cfl import claims, config, dashboard, db, ops, pr, restart, sessions, store, workspace
 from cfl.pipeline import Decide, Fail, Finish, Start, Wait, linear_sync, next_step, recheck
 from cfl.runner import Runner
 
@@ -88,6 +88,7 @@ def tick(conn: psycopg.Connection, runner: Runner) -> None:
                     store.set_state(conn, task_id, "running")
                 case Finish():
                     store.set_state(conn, task_id, "done")
+                    sessions.forget_if_over(conn, task_id)
                 case Fail():
                     store.set_state(conn, task_id, "failed", action.reason)
         if held_reason and not started and not any(r.state == "running" for r in snap.runs):
@@ -151,8 +152,10 @@ def sync_merges(conn: psycopg.Connection, gh: pr.Gh = pr.gh) -> None:
             return
         if seen.get("state") == "MERGED":
             store.record_merge(conn, unit_id, seen.get("mergedAt"), (seen.get("mergeCommit") or {}).get("oid"))
+            sessions.forget_if_over(conn, task_id)
         elif seen.get("state") == "CLOSED":
             store.record_close(conn, unit_id, seen.get("closedAt"))
+            sessions.forget_if_over(conn, task_id)
     for task_id, urls in store.failed_and_merged(conn):
         try:
             ops.close(conn, task_id, "merged: " + ", ".join(urls), who=ops.GITHUB_USER)

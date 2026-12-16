@@ -12,7 +12,7 @@ from pathlib import Path
 import psycopg
 from psycopg.rows import dict_row
 
-from cfl import agents, config, db, pipelines, projects, steer, store, workspace
+from cfl import agents, config, db, pipelines, projects, sessions, steer, store, workspace
 from cfl.pipeline import DEFAULT_PIPELINES, EXPLORE, REDO_STEPS
 from cfl.runner import Runner, inputs_log_dir, side_log
 
@@ -246,7 +246,9 @@ def task(conn: psycopg.Connection, task_id: str, log_lines: int = 20, step_log_l
     ).fetchall()
     runs = cur.execute(
         "SELECT id, step, round, unit_id, state, model, cost_usd::float AS cost_usd, error, started_at, finished_at,"
-        " extract(epoch FROM coalesce(finished_at, now()) - started_at)::float AS duration_s, log_path"
+        " extract(epoch FROM coalesce(finished_at, now()) - started_at)::float AS duration_s, log_path,"
+        " CASE WHEN step = 'checks' THEN (output->>'passed')::boolean END AS checks_passed,"
+        " CASE WHEN step = 'checks' THEN output ? 'accepted' END AS checks_accepted"
         " FROM steps WHERE task_id = %s ORDER BY id",
         (task_id,),
     ).fetchall()
@@ -440,11 +442,36 @@ DECISION_FROM = "FROM decisions d JOIN tasks t ON t.id = d.task_id LEFT JOIN ste
 
 
 def decisions(conn: psycopg.Connection) -> dict:
+    """What waits for a person: the open decisions, and the failed tasks (failed()), each a thing to act on."""
     cur = conn.cursor(row_factory=dict_row)
     rows = cur.execute(
         f"SELECT {DECISION_COLUMNS} {DECISION_FROM} WHERE {OPEN_DECISION} ORDER BY d.created_at"
     ).fetchall()
-    return {"decisions": [_jsonable(r) for r in rows]}
+    return {"decisions": [_jsonable(r) for r in rows], "failed": failed(conn)}
+
+
+def failed(conn: psycopg.Connection) -> list[dict]:
+    """The failed tasks, oldest first, as things a person acts on: the step it failed at and why, and what
+    they can do. `fix`: `cfl attach` opens that step (its session, or one told the failure) to fix it, and the
+    fix continues the task. `retry` runs the step again as it is, `accept` (failed checks only) lets them
+    through with a reason, `close` ends it with one."""
+    rows = conn.cursor(row_factory=dict_row).execute(
+        "SELECT t.id, t.name, t.title, t.reason, t.project, t.updated_at,"
+        " (SELECT s.step FROM steps s WHERE s.task_id = t.id AND s.step NOT IN ('linear', 'recheck')"
+        " ORDER BY s.id DESC LIMIT 1) AS failed_step,"
+        " EXISTS (SELECT 1 FROM (SELECT DISTINCT ON (unit_id) output FROM steps WHERE task_id = t.id"
+        " AND step = 'checks' AND state = 'finished' ORDER BY unit_id, id DESC) c"
+        " WHERE (c.output->>'passed')::boolean IS FALSE AND NOT c.output ? 'accepted') AS can_accept"
+        " FROM tasks t WHERE t.state = 'failed' ORDER BY t.updated_at"
+    ).fetchall()
+    out = []
+    for row in rows:
+        ref = row["name"] or row["id"]
+        actions = {"fix": f"cfl attach {ref}", "retry": f"cfl retry {ref}", "close": f"cfl close {ref} --reason TEXT"}
+        if row["can_accept"]:
+            actions["accept"] = f"cfl accept {ref} --reason TEXT"
+        out.append(_jsonable(row) | {"actions": actions})
+    return out
 
 
 def decision(conn: psycopg.Connection, decision_id: int) -> dict:
@@ -910,6 +937,7 @@ def close(conn: psycopg.Connection, task_id: str, reason: str, who: str = CLI_US
             conn, "task_closed", task_id=task_id, by=who, reason=reason, was=old_state, failed_because=failed_because
         )
     workspace.remove(task_id)
+    sessions.forget(conn, task_id)
     return {
         "task_id": task_id,
         "state": "closed",
@@ -926,6 +954,7 @@ def stop(conn: psycopg.Connection, task_id: str, runner: Runner | None = None) -
     (runner or Runner()).stop_task(conn, task_id)
     store.set_state(conn, task_id, "stopped", "stopped by a person")
     workspace.remove(task_id)
+    sessions.forget(conn, task_id)
     return {"task_id": task_id, "state": "stopped", "note": "its worktrees are removed; branches stay"}
 
 

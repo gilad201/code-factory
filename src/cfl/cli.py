@@ -63,7 +63,7 @@ def up(_: argparse.Namespace) -> int:
             )
         pidfile().write_text(str(child.pid))
     print(f"cfl: daemon running (pid {_daemon_pid()}, log {paths.home() / 'daemon.log'})")
-    print(f"cfl: dashboard on http://{paths.DASHBOARD_HOST}:{paths.dashboard_port()} (read-only except answering decisions; retrying, pausing, resuming, stopping or steering tasks (redo, ask, add a step); running a claim now; and Tick now)")
+    print(f"cfl: dashboard on http://{paths.DASHBOARD_HOST}:{paths.dashboard_port()} (read-only except answering decisions; retrying, accepting, closing, pausing, resuming, stopping or steering tasks (redo, ask, add a step); running a claim now; and Tick now)")
     return 0
 
 
@@ -315,14 +315,25 @@ def show_decisions(args: argparse.Namespace) -> int:
             print("cfl: give the decision's number before the answer: cfl decisions N TEXT", file=sys.stderr)
             return 1
         return answer_decision(argparse.Namespace(decision_id=args.decision_id, text=" ".join(args.text)))
+    failed = []
     with db.connect() as conn:
         try:
-            rows = [ops.decision(conn, args.decision_id)] if args.decision_id else ops.decisions(conn)["decisions"]
+            if args.decision_id:
+                rows = [ops.decision(conn, args.decision_id)]
+            else:
+                waiting = ops.decisions(conn)
+                rows, failed = waiting["decisions"], waiting["failed"]
         except ops.Refused as error:
             print(f"cfl: {error}", file=sys.stderr)
             return 1
-    if not rows:
+    if not rows and not failed:
         print("nothing waits for you")
+    for t in failed:
+        at = f" at {t['failed_step']}" if t.get("failed_step") else ""
+        print(f"{t.get('name') or t['id']}  failed{at}: {(t.get('reason') or '')[:200]}")
+        acts = t["actions"]
+        print(f"    fix it: {acts['fix']}   ·   retry: {acts['retry']}"
+              + (f"   ·   accept: {acts['accept']}" if "accept" in acts else "") + f"   ·   close: {acts['close']}")
     for d in rows:
         print(f"{d['id']}  {d.get('name') or d['task_id']}  {d['kind']}: {d['question']}")
         options = [str(o) for o in d.get("options") or []]
@@ -753,11 +764,17 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=answer_decision)
     p = sub.add_parser(
         "attach",
-        help="take over a task's plan or develop session in your terminal (a copy; plan read-only), or explore it "
-        "with --explore; on exit your changes go to review and checks, and what you decided becomes notes",
+        help="take over a task's session in your terminal (a copy; plan, review and your agent steps read-only): a "
+        "failed task opens the step that failed, to fix it; --explore starts your own; on exit your changes go to "
+        "review and checks, and what you decided becomes notes",
     )
     p.add_argument("task_id")
-    p.add_argument("step", nargs="?", choices=attach.SESSION_STEPS, help="whose session: the latest of either by default")
+    p.add_argument(
+        "step",
+        nargs="?",
+        help="whose session: explore, plan, develop, review or an agent step of yours; by default the failed step"
+        " of a failed task, else the latest of explore, plan and develop",
+    )
     p.add_argument("--explore", action="store_true", help="a read-only session of your own in the task's folder")
     p.set_defaults(func=run_attach)
     p = sub.add_parser(

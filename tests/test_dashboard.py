@@ -4,6 +4,7 @@ stop, a claim's run request, or a tick request written."""
 import base64
 import hashlib
 import http.client
+import json
 import re
 import threading
 import time
@@ -1466,7 +1467,10 @@ def test_a_failed_task_is_retried_from_its_page(conn, server):
     task_id = failed_task(conn)
     path = f"/task/{task_id}"
     page = get(server, path).read().decode()
-    assert f'<form method="post" action="{path}/retry">' in page and "Retry from the failed step" in page
+    assert f'<form method="post" action="{path}/retry">' in page and "Retry the step" in page
+    name = conn.execute("SELECT name FROM tasks WHERE id = %s", (task_id,)).fetchone()[0]
+    assert f"<code>cfl attach {name}</code> opens the failed checks step" in page and "It failed at checks" in page
+    assert f'action="{path}/close"' in page and f'action="{path}/accept"' not in page, "no finished failed checks"
 
     token = csrf_of(server, path)
     response, _ = post(server, f"{path}/retry", {"csrf": token})
@@ -1478,6 +1482,30 @@ def test_a_failed_task_is_retried_from_its_page(conn, server):
 
     response, body = post(server, f"{path}/retry", {"csrf": token})
     assert response.status == 400 and dashboard.esc("can't retry a task that is ready") in body
+
+
+@pytest.mark.pg
+def test_a_failed_tasks_checks_are_accepted_or_it_is_closed_with_a_reason_from_the_board(conn, server):
+    task_id = failed_task(conn)
+    unit = conn.execute("INSERT INTO units (task_id, repo) VALUES (%s, 'acme/calc') RETURNING id", (task_id,)).fetchone()[0]
+    conn.execute(
+        "INSERT INTO steps (task_id, unit_id, step, state, output) VALUES (%s, %s, 'checks', 'finished', %s)",
+        (task_id, unit, json.dumps({"passed": False, "failures": ["diff: 400 lines"]})),
+    )
+    path = f"/task/{task_id}"
+    board = get(server, "/").read().decode()
+    assert f'action="{path}/accept"' in board and f'action="{path}/close"' in board and "Fix it, retry it, or close it" in board
+    assert f'action="{path}/accept"' in get(server, path).read().decode()
+    token = csrf_of(server, path)
+    response, body = post(server, f"{path}/accept", {"csrf": token, "answer": " "})
+    assert response.status == 400 and "needs a reason" in body
+    response, _ = post(server, f"{path}/accept", {"csrf": token, "answer": "the diff is a generated file"})
+    assert response.status == 303
+    assert conn.execute("SELECT state FROM tasks WHERE id = %s", (task_id,)).fetchone() == ("ready",)
+    other = failed_task(conn)
+    response, _ = post(server, f"/task/{other}/close", {"csrf": token, "answer": "fixed by hand in #12"})
+    assert response.status == 303
+    assert conn.execute("SELECT state FROM tasks WHERE id = %s", (other,)).fetchone() == ("closed",)
 
 
 @pytest.mark.pg
