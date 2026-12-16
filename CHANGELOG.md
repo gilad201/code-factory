@@ -11,6 +11,8 @@ All notable changes to this project are documented here. The format follows
 - `cfl status --project ID` lists one project's tasks, and `cfl status --json` prints the tasks (id, name, state,
   reason, title, project, where it is) and the daemon's state as JSON, for scripts. Both work with `--state`.
 - `cfl --version`.
+- `cfl try --remove` takes the demo back out: its clone, its tasks' worktrees and `[projects.try]`, once no
+  try task is open (it asks first). The GitHub repo stays; it prints `gh repo delete` for you.
 
 ### Fixed
 

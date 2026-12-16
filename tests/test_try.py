@@ -228,3 +228,44 @@ def test_a_repo_that_cant_be_used_is_refused(tmp_path, monkeypatch, repo, why):
 def test_flags_without_a_terminal_need_both(tmp_path):
     with pytest.raises(try_it.Refused, match="go together"):
         try_it.run(lambda: 0, out=lambda _: None, sh=FakeGh(tmp_path), repo="acme/api")
+
+
+@pytest.mark.pg
+def test_remove_waits_for_open_tasks_then_takes_the_demo_out_and_leaves_github_to_you(factory, tmp_path):
+    from cfl import store, workspace
+
+    gh = FakeGh(tmp_path / "origins")
+    go(gh)
+    (task_id,) = factory.execute("SELECT id FROM tasks").fetchone()
+    with pytest.raises(try_it.Refused, match=f"open tasks: .*{task_id}, new"):
+        try_it.remove(out=lambda _: None, sh=gh)
+    store.set_state(factory, task_id, "done", None)
+    work = workspace.task_dir(task_id)
+    work.mkdir(parents=True)
+    settings = config.file_path()
+    settings.write_text("# mine\n[concurrency]\ntotal = 2\n\n" + settings.read_text())
+    lines = []
+    assert try_it.remove(out=lines.append, sh=gh, ask=lambda _: "n") == 0
+    assert "Nothing was removed." in lines and try_it.root().is_dir() and work.is_dir()
+    lines = []
+    assert try_it.remove(out=lines.append, sh=gh, ask=lambda _: "y") == 0
+    assert not try_it.root().exists() and not work.exists()
+    left = settings.read_text()
+    assert "[projects.try]" not in left and left.startswith("# mine\n[concurrency]\ntotal = 2")
+    assert "gh repo delete me/splitbill-try" in lines[-1] and gh.calls[-1] == ["api", "user"], "it never deletes the repo"
+    assert factory.execute("SELECT state FROM tasks").fetchone() == ("done",), "the history stays"
+    lines = []
+    assert try_it.remove(out=lines.append, sh=gh) == 0 and lines[0].startswith("Nothing to remove")
+
+
+def test_remove_from_the_cli_asks_and_without_a_terminal_needs_yes(monkeypatch, capsys):
+    from cfl import cli
+
+    seen = []
+    monkeypatch.setattr(try_it, "remove", lambda ask=None: seen.append(ask) or 0)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    assert cli.main(["try", "--remove"]) == 1 and seen == []
+    assert "--remove --yes" in capsys.readouterr().err
+    assert cli.main(["try", "--remove", "--yes"]) == 0 and seen == [None]
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    assert cli.main(["try", "--remove"]) == 0 and seen[-1] is input

@@ -70,6 +70,10 @@ def up(_: argparse.Namespace) -> int:
 def run_try(args: argparse.Namespace) -> int:
     try:
         ask = input if sys.stdin.isatty() else None
+        if args.remove:
+            if ask is None and not args.yes:
+                raise try_it.Refused("no terminal to ask in: `cfl try --remove --yes` removes without asking")
+            return try_it.remove(ask=None if args.yes else ask)
         return try_it.run(lambda: up(args), ask=ask, yes=args.yes, repo=args.repo, task=args.task)
     except EOFError, KeyboardInterrupt:
         print("\ncfl: cancelled; nothing was submitted", file=sys.stderr)
@@ -635,6 +639,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--yes", action="store_true", help="the demo repo, without asking")
     p.add_argument("--repo", help="a repo of yours instead (a checkout's path, or owner/name), with --task")
     p.add_argument("--task", help="what the factory should do in --repo: a bug to fix or a feature to add")
+    p.add_argument(
+        "--remove",
+        action="store_true",
+        help="take the demo back out: its clone, its tasks' worktrees and [projects.try] (asks first; --yes doesn't)."
+        " The GitHub repo stays: it prints the command to delete it",
+    )
     p.set_defaults(func=run_try)
     sub.add_parser(
         "down", help="stop the daemon and the state (the data stays); mid-step, prefer cfl restart"
