@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-17
+
 ### Fixed
 
 - PR titles no longer come out as `fix: fix: ...` when the task's title or the model already wrote a type.
@@ -186,7 +188,8 @@ The first public release. Install it with `uv tool install factory-floor`; the c
   when it finds them. Docker and an external `CFL_DSN` work too.
 - Apache-2.0. CI on GitHub Actions (lint, tests against Postgres, build), and a tag-triggered PyPI release.
 
-[Unreleased]: https://github.com/gilad201/code-factory/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/gilad201/code-factory/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/gilad201/code-factory/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/gilad201/code-factory/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/gilad201/code-factory/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/gilad201/code-factory/compare/v0.3.0...v0.4.0
