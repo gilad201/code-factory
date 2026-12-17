@@ -794,3 +794,16 @@ def test_a_redone_review_runs_in_its_round_and_ready_asks_again():
     assert redo(runs, marks, [approved]) == [Start("review", A.id, 1)]
     runs.append(done("review", A.id, output={"verdict": "approve"}))
     assert redo(runs, marks, [approved]) == [Start("ready", A.id, 1)]
+
+
+def test_a_gate_turned_on_after_its_step_was_passed_asks_nothing():
+    """The plan ran with plan_approval off and develop followed; turning the gate on later (as a project's
+    gates can be) doesn't stop the task to approve a plan whose work is done."""
+    pipeline = ("plan", "develop", "review", "checks", "pr", "ready", "learn")
+    plan = done("plan")
+    runs = [done("classify"), plan, done("develop", 1), done("review", 1, output={"verdict": "approve"}),
+            done("checks", 1), done("pr", 1), done("ready", 1, output={"pr_url": "u"})]  # fmt: skip
+    assert next_step(snap(pipeline, units=[A], runs=runs)) == [Decide("pr_human_review", runs[-1].id, 1)]
+    just_planned = snap(pipeline, units=[A], runs=[done("classify"), done("plan")])
+    (asked,) = next_step(just_planned)
+    assert asked.kind == "plan_approval", "a plan nothing followed yet still waits for approval"
