@@ -379,3 +379,10 @@ def test_decisions_lists_a_failed_task_with_what_you_can_do_about_it(state, caps
     assert "fix-split  failed at checks: checks failed after 2 rounds: test_x" in out
     assert "fix it: cfl attach fix-split" in out and "accept: cfl accept fix-split --reason TEXT" in out
     assert "nothing waits for you" not in out
+
+
+def test_a_waiting_tasks_reason_reads_as_what_it_waits_for():
+    assert cli.shown_reason("decision: pr_human_review") == "waits for you: review and merge the PR"
+    assert cli.shown_reason("decision: something_new") == "waits for you: something new"
+    assert cli.shown_reason("checks failed after 2 rounds") == "checks failed after 2 rounds"
+    assert cli.shown_reason(None) == ""

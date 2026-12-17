@@ -3,6 +3,7 @@
 import os
 import shutil
 import subprocess
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,26 +30,36 @@ def shell(command: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
     )
 
 
+def install(mac: str, linux: str) -> str:
+    """The install hint for this machine: Homebrew on macOS, apt elsewhere."""
+    return mac if sys.platform == "darwin" else linux
+
+
 def machine(
     run: Runner = shell, home: Path | None = None, repos: dict[str, Path] | None = None
 ) -> list[Check]:
     checks = [
         *_postgres(run),
-        _command(run, "claude", "claude --version", "install Claude Code"),
-        _command(run, "gh auth", "gh auth status", "run: gh auth login"),
-        _command(run, "git", "git --version", "install git"),
+        _command(run, "claude", "claude --version", "install Claude Code (https://claude.com/claude-code) and log in"),
+        _command(
+            run, "gh auth", "gh auth status", "install the GitHub CLI (https://cli.github.com), then run: gh auth login"
+        ),
+        _command(run, "git", "git --version", install("xcode-select --install", "apt install git")),
         _command(
             run,
             "git-lfs",
             "git lfs version",
-            "only for repos that use Git LFS: brew install git-lfs && git lfs install",
+            "only for repos that use Git LFS: "
+            + install("brew install git-lfs", "apt install git-lfs")
+            + " && git lfs install",
             required=False,
         ),
         _command(
             run,
             "mise",
             "mise --version",
-            "only for repos that pin a toolchain in mise.toml: brew install mise (https://mise.jdx.dev)",
+            "only for repos that pin a toolchain in mise.toml: "
+            + install("brew install mise", "see https://mise.jdx.dev/getting-started.html"),
             required=False,
         ),
         *_backends(run),
@@ -102,11 +113,17 @@ def _postgres(run: Runner) -> list[Check]:
     if choice.provider == "docker":
         return [
             Check("postgres", True, f"docker ({choice.why})"),
-            _command(run, "docker", "docker info --format '{{.ServerVersion}}'", "start Docker Desktop"),
+            _command(
+                run,
+                "docker",
+                "docker info --format '{{.ServerVersion}}'",
+                install("start Docker Desktop", "install Docker and start it")
+                + f", or {pg.install_hint()} and cfl runs its own Postgres",
+            ),
         ]
     if choice.provider == "local":
         if choice.bin_dir is None:
-            return [Check("postgres", False, "local, but no binaries: brew install postgresql@17 (or apt install postgresql), or CFL_PG_BIN")]
+            return [Check("postgres", False, f"local, but no binaries: {pg.install_hint()}, or set CFL_PG_BIN")]
         return [Check("postgres", True, f"local, {choice.bin_dir} ({choice.why})")]
     return [Check("postgres", True, f"external ({choice.why})")]
 

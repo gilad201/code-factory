@@ -152,3 +152,16 @@ def test_a_real_local_server_starts_serves_the_dsn_keeps_its_data_and_stops(monk
     finally:
         pg.stop()
         shutil.rmtree(home, ignore_errors=True)
+
+
+def test_no_binaries_and_no_docker_says_what_to_install_instead_of_a_traceback(tmp_path, monkeypatch):
+    monkeypatch.setenv("CFL_HOME", str(tmp_path))
+    monkeypatch.delenv("CFL_DSN", raising=False)
+    monkeypatch.setattr(pg, "find_binaries", lambda: None)
+
+    def no_docker(argv, **kw):
+        raise FileNotFoundError(2, "No such file or directory", "docker")
+
+    with pytest.raises(pg.Failed, match=r"no server binaries were found and Docker isn't installed\. (brew|apt) install"):
+        pg.start(run=no_docker)
+    assert pg.stop(run=no_docker) == 0
