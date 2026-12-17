@@ -499,6 +499,8 @@ def _after_gate(snap: Snapshot, step: str, run: Run) -> Action | None:
     if step == "ready" and not needs_person(run.output):
         return None
     decision = _decision(snap, AFTER_GATES[step], run.id)
+    if decision is None and _went_on(snap, run):
+        return None  # the gate was off when it ran, and the task went on: turning it on later doesn't ask now
     if decision is None:
         return Decide(AFTER_GATES[step], run.id, run.unit_id)
     if step == "plan":
@@ -539,6 +541,17 @@ def _review_loop(snap: Snapshot, unit: Unit, rnd: int) -> Action | None:
     if dispute.answer == "another_round":
         return Start("develop", unit.id, rnd + 1)
     return None  # "ship": go on with what the last round made
+
+
+def _went_on(snap: Snapshot, run: Run) -> bool:
+    """A step after this one in the pipeline ran after this run (in its unit, or for the whole task), so the
+    task went past it."""
+    pipeline = snap.task.pipeline
+    later = set(pipeline[pipeline.index(run.step) + 1 :]) if run.step in pipeline else set()
+    return any(
+        r.id > run.id and r.step in later and (run.unit_id is None or r.unit_id in (run.unit_id, None))
+        for r in snap.runs
+    )
 
 
 def _retried(snap: Snapshot, run_id: int) -> bool:

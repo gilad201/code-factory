@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A gate turned on after its step was passed (a project's `plan_approval` switched back on) no longer
+  stops a task that already went on, to approve a plan whose work is done.
+
 ## [0.4.3] - 2026-12-17
 
 ### Fixed
