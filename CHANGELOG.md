@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- PR titles no longer come out as `fix: fix: ...` when the task's title or the model already wrote a type.
+- `cfl up` with no Postgres binaries and no Docker says what to install, instead of a traceback.
+- `cfl doctor` gives Linux install hints on Linux (apt, Docker), not Homebrew's and Docker Desktop's.
+- `cfl status` says what a waiting task waits for ("waits for you: review and merge the PR"), not the
+  decision's internal name.
+- The README's images and links work on PyPI (they were relative to the repo).
+
+### Changed
+
+- The demo GIF is recorded again on the current version.
+
 ## [0.4.2] - 2026-12-16
 
 ### Changed

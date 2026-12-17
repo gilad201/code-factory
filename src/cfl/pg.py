@@ -18,6 +18,7 @@ import glob
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -40,6 +41,11 @@ SEARCH = (
 )
 
 Run = Callable[..., subprocess.CompletedProcess]
+
+
+def install_hint() -> str:
+    """How to get Postgres server binaries on this machine."""
+    return "brew install postgresql@17" if sys.platform == "darwin" else "apt install postgresql"
 
 
 class Failed(RuntimeError):
@@ -94,7 +100,7 @@ def choose() -> Choice:
         return Choice("docker", "an install from before local Postgres: its state is in Docker")
     if bin_dir := find_binaries():
         return Choice("local", f"Postgres binaries found in {bin_dir}", bin_dir)
-    return Choice("docker", "no Postgres binaries found (brew install postgresql@17, or apt install postgresql)")
+    return Choice("docker", f"no Postgres binaries found ({install_hint()} to run it without Docker)")
 
 
 def start(run: Run = subprocess.run) -> Choice:
@@ -102,7 +108,14 @@ def start(run: Run = subprocess.run) -> Choice:
     choice = choose()
     paths.home().mkdir(parents=True, exist_ok=True)
     if choice.provider == "docker":
-        if run(compose("up", "-d", "--wait"), check=False).returncode != 0:
+        try:
+            started = run(compose("up", "-d", "--wait"), check=False).returncode == 0
+        except FileNotFoundError:
+            raise Failed(
+                f"cfl needs Postgres: no server binaries were found and Docker isn't installed. {install_hint()}"
+                " (or install Docker), then cfl up again"
+            ) from None
+        if not started:
             raise Failed("Postgres in Docker didn't start (is Docker running? cfl doctor)")
     elif choice.provider == "local":
         _start_local(choice.bin_dir, run)
@@ -115,7 +128,10 @@ def stop(run: Run = subprocess.run) -> int:
     """Stop the chosen provider's Postgres; the data stays. The exit code of the stop."""
     choice = choose()
     if choice.provider == "docker":
-        return run(compose("down"), check=False).returncode
+        try:
+            return run(compose("down"), check=False).returncode
+        except FileNotFoundError:
+            return 0  # no Docker: nothing of it to stop
     if choice.provider == "local" and choice.bin_dir and _running(choice.bin_dir, run):
         return run([str(choice.bin_dir / "pg_ctl"), "-D", str(data_root() / "data"), "-m", "fast", "-w", "stop"],
                    capture_output=True, text=True, check=False).returncode

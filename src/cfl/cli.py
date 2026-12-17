@@ -37,6 +37,17 @@ from cfl import (
 from cfl.pipeline import REDO_STEPS
 
 
+def shown_reason(reason: str | None) -> str:
+    """A task's reason for a person: 'decision: pr_human_review' reads 'waits for you: review and merge the PR'."""
+    from cfl.dashboard import WAITS_FOR
+
+    reason = reason or ""
+    if reason.startswith("decision: "):
+        kind = reason.removeprefix("decision: ")
+        return f"waits for you: {WAITS_FOR.get(kind, kind.replace('_', ' '))}"
+    return reason
+
+
 def pidfile() -> Path:
     return paths.home() / "daemon.pid"
 
@@ -187,7 +198,7 @@ def show_task(task_id: str) -> int:
     task = info["task"]
     print(f"{task['id']}  {task.get('name') or '-'}  {task['state']}  {task['title']}")
     if task.get("reason"):
-        print(f"  reason: {task['reason']}")
+        print(f"  reason: {shown_reason(task['reason'])}")
     print(f"  project: {task.get('project') or '-'}   repos: {', '.join(task.get('repos') or []) or '-'}"
           f"   cost: ${info['cost_usd']:.2f}")
     if "/" in (task.get("position") or ""):  # a step outside the pipeline (recheck) has no place in it
@@ -252,7 +263,7 @@ def status(args: argparse.Namespace) -> int:
     for t in tasks:
         where = f"[{t['project'] or '-'}] " if len(every) > 1 else ""
         print(
-            f"{t['id']}  {t['name'] or '-':<{wide}}  {t['state']:<8} {t['at']:<14} {where}{t['title'][:50]}  {t['reason'][:60]}"
+            f"{t['id']}  {t['name'] or '-':<{wide}}  {t['state']:<8} {t['at']:<14} {where}{t['title'][:50]}  {shown_reason(t['reason'])[:60]}"
         )
     if not tasks and (states or wanted):
         print("no tasks " + " and ".join(

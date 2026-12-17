@@ -1,21 +1,21 @@
 # code-factory
 
 [![CI](https://github.com/gilad201/code-factory/actions/workflows/ci.yml/badge.svg)](https://github.com/gilad201/code-factory/actions/workflows/ci.yml)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/gilad201/code-factory/blob/main/LICENSE)
 ![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue.svg)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
 
 A local code factory for your software projects. It takes a task (a sentence, a GitHub or Linear issue, a
 PR to review), plans it, writes the code, reviews it, runs the repo's own checks and opens a draft PR. It
-runs on your machine under your own Claude Code and `gh` logins, and it stops and asks you wherever a
-person should decide. It never merges.
+runs on your machine with your own Claude Code (and, for any step you choose, Codex) and `gh` logins,
+and it stops and asks you wherever a person should decide. It never merges.
 
-![code-factory taking a bug fix and a feature on the factory-demo repo, at once, to two pull requests](docs/demo.gif)
+![code-factory taking a bug fix and a feature on the factory-demo repo, at once, to two pull requests](https://raw.githubusercontent.com/gilad201/code-factory/main/docs/demo.gif)
 
 *Two tasks on [factory-demo](https://github.com/gilad201/factory-demo), a bug fix and a feature, run at
-once and come back as two PRs ([fix](https://github.com/gilad201/factory-demo/pull/3),
-[feature](https://github.com/gilad201/factory-demo/pull/4)). The few minutes of work in between are cut.
-Recorded with [VHS](https://github.com/charmbracelet/vhs) from [docs/demo.tape](docs/demo.tape).*
+once and come back as two PRs ([fix](https://github.com/gilad201/factory-demo/pull/12),
+[feature](https://github.com/gilad201/factory-demo/pull/13)). The few minutes of work in between are cut.
+Recorded with [VHS](https://github.com/charmbracelet/vhs) from [docs/demo.tape](https://github.com/gilad201/code-factory/blob/main/docs/demo.tape).*
 
 ```
 task → classify → plan → (you approve) → develop ⇄ review → checks → draft PR → ready → (you merge) → learn
@@ -29,14 +29,14 @@ task → classify → plan → (you approve) → develop ⇄ review → checks �
 - **It learns.** What you tell it on tasks becomes reviewed docs in the repo, read by every later run.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/board-dark.png">
-  <img src="docs/board.png" alt="The dashboard's board: the next decision for you in front, the rest queued behind it, what finished today, and the line, each task a lane of its steps with the one it is at lit">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/gilad201/code-factory/main/docs/board-dark.png">
+  <img src="https://raw.githubusercontent.com/gilad201/code-factory/main/docs/board.png" alt="The dashboard's board: the next decision for you in front, the rest queued behind it, what finished today, and the line, each task a lane of its steps with the one it is at lit">
 </picture>
 
 *The dashboard: what needs you first, then every task as a lane of its steps. The tasks are made up
-([docs/design/screenshots.py](docs/design/screenshots.py) renders them).*
+([docs/design/screenshots.py](https://github.com/gilad201/code-factory/blob/main/docs/design/screenshots.py) renders them).*
 
-**Start here: [docs/SETUP.md](docs/SETUP.md)**, the walkthrough from install to your first PR. To try it
+**Start here: [docs/SETUP.md](https://github.com/gilad201/code-factory/blob/main/docs/SETUP.md)**, the walkthrough from install to your first PR. To try it
 on something safe first, fork [factory-demo](https://github.com/gilad201/factory-demo): a small repo
 with a real bug and a missing feature, and a FACTORY.md ready to go.
 
@@ -48,10 +48,13 @@ with a real bug and a missing feature, and a FACTORY.md ready to go.
   paths are off limits and which need a person. The factory proves its work with your own checks.
 - **The right model, and agent, for each step.** A cheap model classifies, a strong one plans and
   reviews, another writes the code. Claude Code by default; Codex for any step you choose
-  (`models.develop = "codex:gpt-6-luna"`), so one model family can review another's work ([docs/agents.md](docs/agents.md)). Every step's cost is recorded, and a budget can cap each step.
+  (`models.develop = "codex:gpt-6-luna"`), so one model family can review another's work ([docs/agents.md](https://github.com/gilad201/code-factory/blob/main/docs/agents.md)). Every step's cost is recorded, and a budget can cap each step.
+- **When a step fails, take it over.** The failure comes to you with the step and the reason.
+  `cfl attach <task>` opens that step's own session in the task's worktree. Fix it with the model; when
+  you exit, your change is committed and the task goes on to review, checks and the PR.
 - **Your pipeline.** Change the steps per task kind and add your own, a command (a scanner, a build, an
   e2e suite) or a model with your prompt (a security review, an accessibility pass), in
-  `~/.code-factory/pipelines.yaml` ([docs/pipelines.md](docs/pipelines.md)).
+  `~/.code-factory/pipelines.yaml` ([docs/pipelines.md](https://github.com/gilad201/code-factory/blob/main/docs/pipelines.md)).
 - **Local and private.** No server, no new account: your machine, your `claude` and `gh` logins, state
   in a local Postgres.
 
@@ -138,7 +141,7 @@ In `.claude/skills/`, to symlink into `~/.claude/skills/`:
 `src/cfl/`: a Python package with no server beyond your machine.
 
 - `agents.py` picks the agent CLI for each model call from the model's prefix: `claude.py` (default) or
-  `codex.py` ([docs/agents.md](docs/agents.md)).
+  `codex.py` ([docs/agents.md](https://github.com/gilad201/code-factory/blob/main/docs/agents.md)).
 - `projects.py` is which project each repo and task belongs to; `paths.known_repos()` is every project's repos.
 - `pipelines.py` reads your `pipelines.yaml`; `command_step.py` and `agent_step.py` run your own steps.
 - `pipeline.py` decides what a task does next. It is pure: no clock, no database, no processes.
@@ -146,7 +149,7 @@ In `.claude/skills/`, to symlink into `~/.claude/skills/`:
 - `steps.py` maps step names to handlers: `classify`, `plan`, `develop`, `review`, `checks`, `pr`,
   `ready`, `post` and `learn`.
 - `workspace.py` gives each unit its own git worktree under `~/.code-factory/work/`.
-- `factory_md.py` reads and validates a repo's FACTORY.md ([docs/factory-md.md](docs/factory-md.md)).
+- `factory_md.py` reads and validates a repo's FACTORY.md ([docs/factory-md.md](https://github.com/gilad201/code-factory/blob/main/docs/factory-md.md)).
 - `schema.sql` is the state in Postgres. It is re-runnable, and its `events` table is append-only.
 - `dashboard.py` serves the web UI on 127.0.0.1:7600, and `mcp_server.py` serves the MCP on stdio.
 - `prompts/` holds the generic step instructions. A repo's `docs/code-factory/<step>.md` overrides them.
@@ -161,9 +164,9 @@ uv run --group lint ruff check .
 
 ## Contributing
 
-Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md); report security issues
-as [SECURITY.md](SECURITY.md) says. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+Issues and pull requests are welcome. See [CONTRIBUTING.md](https://github.com/gilad201/code-factory/blob/main/CONTRIBUTING.md); report security issues
+as [SECURITY.md](https://github.com/gilad201/code-factory/blob/main/SECURITY.md) says. Changes are listed in [CHANGELOG.md](https://github.com/gilad201/code-factory/blob/main/CHANGELOG.md).
 
 ## License
 
-[Apache License 2.0](LICENSE). Copyright 2026 Gilad Wein. Third-party notices are in [NOTICE](NOTICE).
+[Apache License 2.0](https://github.com/gilad201/code-factory/blob/main/LICENSE). Copyright 2026 Gilad Wein. Third-party notices are in [NOTICE](https://github.com/gilad201/code-factory/blob/main/NOTICE).

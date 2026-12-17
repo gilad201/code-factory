@@ -135,7 +135,7 @@ def validate() -> list[str]:
     problems, seen = [], {}
     for project in all_projects().values():
         if not project.root.is_dir():
-            problems.append(f"{project.id}: root {project.root} isn't a folder")
+            problems.append(f"{project.id}: root {project.root} isn't a folder (cfl onboard sets it)")
             continue
         for repo in project.known_repos():
             if repo in seen:

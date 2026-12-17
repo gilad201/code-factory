@@ -28,7 +28,7 @@ def test_a_missing_tool_fails_with_its_fix(tmp_path, monkeypatch):
     checks = {
         c.name: c for c in doctor.machine(lambda cmd: done(1) if "lfs" in cmd else done(0, "v1"), tmp_path)
     }
-    assert not checks["git-lfs"].ok and "brew install git-lfs" in checks["git-lfs"].detail
+    assert not checks["git-lfs"].ok and "install git-lfs" in checks["git-lfs"].detail
     assert checks["docker"].ok and checks["docker"].detail == "v1"
     assert "Linear key" not in checks, "Linear goes through the developer's claude.ai connector: no key"
 
