@@ -29,6 +29,7 @@ from cfl import (
     projects,
     restart,
     runner,
+    skills,
     steer,
     store,
     try_it,
@@ -46,6 +47,13 @@ def shown_reason(reason: str | None) -> str:
         kind = reason.removeprefix("decision: ")
         return f"waits for you: {WAITS_FOR.get(kind, kind.replace('_', ' '))}"
     return reason
+
+
+def run_skills(args: argparse.Namespace) -> int:
+    print(f"cfl: Claude skills in {skills.folder()}")
+    skills.install()
+    print("Your Claude loads them in its next session. Connect it too: claude mcp add --scope user cfl -- cfl mcp")
+    return 0
 
 
 def pidfile() -> Path:
@@ -684,6 +692,9 @@ def main(argv: list[str] | None = None) -> int:
         help="give up (and unpause, restarting nothing) after this many minutes",
     )
     p.set_defaults(func=run_restart, restart_parser=p)
+    sub.add_parser(
+        "skills", help="link the Claude skills that ship with cfl (use-code-factory, pr-review, onboard-repo) into ~/.claude/skills"
+    ).set_defaults(func=run_skills)
     p = sub.add_parser("doctor", help="check this machine, and a repo with --repo")
     p.add_argument("--repo", help="a repo checkout: validate its FACTORY.md and run its `requires`")
     p.set_defaults(func=run_doctor)

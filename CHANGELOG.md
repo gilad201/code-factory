@@ -6,7 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `cfl skills` links the Claude skills that ship with cfl (use-code-factory, pr-review, onboard-repo)
+  into `~/.claude/skills`; `cfl doctor` says when they aren't. No code-factory checkout needed.
+
 ### Fixed
+
+- An install from PyPI failed every review step ("no .claude/skills/pr-review/SKILL.md beside cfl"): the
+  skills weren't in the package. They ship in it now.
 
 - A gate turned on after its step was passed (a project's `plan_approval` switched back on) no longer
   stops a task that already went on, to approve a plan whose work is done.

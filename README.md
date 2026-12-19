@@ -128,7 +128,7 @@ Environment: `CFL_HOME` (default `~/.code-factory`), `CFL_PG_PORT` (7601), `CFL_
 
 ## Skills
 
-In `.claude/skills/`, to symlink into `~/.claude/skills/`:
+They ship with cfl. `cfl skills` links them into `~/.claude/skills/`:
 
 | Skill | What it does |
 |---|---|

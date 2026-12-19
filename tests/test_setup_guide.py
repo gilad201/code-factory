@@ -78,13 +78,14 @@ def test_the_guide_walks_install_onboard_up_connect_doctor_learn_in_order():
     assert "cfl onboard --scaffold --yes" in steps
 
 
-def test_every_skill_the_docs_name_ships_with_the_repo():
+def test_every_skill_the_docs_name_ships_in_the_package():
     guide, readme = GUIDE.read_text(), README.read_text()
+    assert "cfl skills" in guide and "cfl skills" in readme, "how to install them"
     for skill in SKILLS:
-        path = ROOT / ".claude/skills" / skill / "SKILL.md"
+        path = ROOT / "src/cfl/skills" / skill / "SKILL.md"
         assert path.is_file(), skill
         assert path.read_text().startswith(f"---\nname: {skill}\ndescription: "), skill
-        assert f"~/.claude/skills/{skill}" in guide, f"the symlink for {skill}"
+        assert (ROOT / ".claude/skills" / skill / "SKILL.md").resolve() == path.resolve(), "the repo's link to it"
         assert f"`{skill}`" in readme, skill
 
 

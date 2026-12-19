@@ -57,6 +57,21 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
       - run: uv build
+      # what an install from PyPI gets: the files cfl reads at runtime are in the wheel, not only in a checkout
+      - run: |
+          uv venv -q /tmp/wheel && uv pip install -q --python /tmp/wheel dist/*.whl
+          cd /tmp && /tmp/wheel/bin/python -c "
+          from pathlib import Path
+          import cfl, cfl.instructions as i, cfl.skills as s
+          root = Path(cfl.__file__).parent
+          assert 'site-packages' in str(root), root
+          i.pr_review_skill()
+          for name in s.NAMES:
+              assert (s.source(name) / 'SKILL.md').is_file(), name
+          for part in ('prompts', 'static', 'try_repo', 'schema.sql', 'compose.yaml', 'factory_md_template.md'):
+              assert (root / part).exists(), part
+          print('the wheel has everything cfl reads')
+          "
       - uses: actions/upload-artifact@v7
         with:
           name: dist
