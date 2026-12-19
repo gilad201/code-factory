@@ -65,6 +65,7 @@ def machine(
         *_backends(run),
         _disk(home or paths.home()),
         _overrides(),
+        _skills(),
         *_projects(),
         *_pipelines(),
     ]
@@ -204,6 +205,17 @@ def _command(run: Runner, name: str, command: str, fix: str, required: bool = Tr
         return Check(name, False, fix, required)
     first = (result.stdout or result.stderr).strip().splitlines()
     return Check(name, True, first[0][:80] if first else "ok", required)
+
+
+def _skills() -> Check:
+    """The Claude skills shipped with cfl: linked into your Claude's skills folder, or not (a warning)."""
+    from cfl import skills
+
+    states = {name: skills.state(name) for name in skills.NAMES}
+    if all(s in ("linked", "other") for s in states.values()):
+        return Check("skills", True, ", ".join(f"{n} ({'yours' if s == 'other' else 'linked'})" for n, s in states.items()))
+    wanting = ", ".join(n for n, s in states.items() if s in ("missing", "broken"))
+    return Check("skills", False, f"not linked: {wanting}; run: cfl skills", required=False)
 
 
 def _overrides() -> Check:

@@ -180,7 +180,7 @@ def watch(task_id: str) -> str:
         f"  (or `cfl status {task_id}`)\n"
         "  classify picks the repo and the kind, develop writes the change and its tests, review reads it,\n"
         "  checks run the tests, and pr opens a draft PR. It stops for you when it wants a decision (a\n"
-        "  feature's plan, first): answer on the dashboard, or ask your Claude (the use-code-factory skill).\n"
+        "  feature's plan, first): answer on the dashboard, or ask your Claude (`cfl skills` gives it the use-code-factory skill).\n"
     )
 
 

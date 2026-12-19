@@ -120,7 +120,7 @@ and `cfl try` on a repo of yours does this for you.
 To make it the repo's own, let your Claude finish it:
 
 ```sh
-ln -s ~/code/code-factory/.claude/skills/onboard-repo ~/.claude/skills/onboard-repo
+cfl skills                                               # links the skills that ship with cfl into ~/.claude/skills
 ```
 
 In each repo, ask your Claude to "onboard this repo to code-factory". The skill reads the repo and its
@@ -155,8 +155,7 @@ daemon's log is `~/.code-factory/daemon.log`. `cfl down` stops it and keeps the 
 
 ```sh
 claude mcp add --scope user cfl -- cfl mcp               # the factory's MCP, in every session
-ln -s ~/code/code-factory/.claude/skills/use-code-factory ~/.claude/skills/use-code-factory
-ln -s ~/code/code-factory/.claude/skills/pr-review ~/.claude/skills/pr-review
+cfl skills                                               # use-code-factory, pr-review, onboard-repo -> ~/.claude/skills
 ```
 
 - `use-code-factory` makes your Claude the factory's operator. It adds what you ask for as tasks,

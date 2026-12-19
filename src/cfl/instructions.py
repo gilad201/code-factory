@@ -19,7 +19,7 @@ from pathlib import Path
 from cfl import factory_md
 
 GENERIC = Path(__file__).parent / "prompts"
-SKILL = Path(".claude/skills/pr-review/SKILL.md")
+SKILL = Path(__file__).parent / "skills/pr-review/SKILL.md"  # shipped in the package (skills.py)
 
 
 class SkillMissing(RuntimeError):
@@ -27,12 +27,10 @@ class SkillMissing(RuntimeError):
 
 
 def pr_review_skill() -> str:
-    """The pr-review skill, one source for a person and the factory: from the code-factory checkout cfl
-    runs from (installed editable: `uv tool install --editable .`)."""
-    beside = Path(__file__).resolve().parents[2] / SKILL
-    if beside.is_file():
-        return beside.read_text()
-    raise SkillMissing(f"no {SKILL} beside cfl: install cfl editable from a code-factory checkout")
+    """The pr-review skill, one source for a person and the factory: the copy shipped with cfl."""
+    if SKILL.is_file():
+        return SKILL.read_text()
+    raise SkillMissing(f"no {SKILL}: this cfl install is incomplete; reinstall it (uv tool install --force factory-floor)")
 
 
 EXTRA = {"review": pr_review_skill}
@@ -108,7 +106,7 @@ def _instructions(step: str, repo_dirs: dict[str, Path]) -> tuple[str, list[str]
     sources = [f"code-factory:prompts/{step}.md"]
     if step in EXTRA:
         text += EXTRA[step]()
-        sources.append(f"code-factory:{SKILL}")
+        sources.append(f"code-factory:{SKILL.relative_to(GENERIC.parent)}")
     for repo, path in sorted(own.items()):
         text += f"\n\n## Instructions from {repo} for its unit\n\n{path.read_text()}"
         sources.append(f"{repo}:docs/code-factory/{step}.md")

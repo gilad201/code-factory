@@ -247,7 +247,7 @@ def test_the_review_runs_the_shared_pr_review_skill_headless(tmp_path):
     from cfl import instructions
 
     text, sources = instructions.resolve("review", {"acme/calc": tmp_path})
-    assert sources == ["code-factory:prompts/review.md", "code-factory:.claude/skills/pr-review/SKILL.md"]
+    assert sources == ["code-factory:prompts/review.md", "code-factory:skills/pr-review/SKILL.md"]
     assert text.index("Skip Step 0") < text.index("## Step 1 — Load repo context")
     assert "Never merge" in text
 

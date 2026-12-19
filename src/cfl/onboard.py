@@ -342,7 +342,7 @@ def run(
         except config.Invalid as error:
             out(f"\nwarning: {error}")
     out(f"\nwrote [{f'projects.{project}' if project else 'project] and [repos'}] to {path}")
-    out("next: `cfl doctor --repo <checkout>` for each repo, and the onboard-repo skill to make a scaffolded FACTORY.md the repo's own")
+    out("next: `cfl doctor --repo <checkout>` for each repo, and the onboard-repo skill (cfl skills) to make a scaffolded FACTORY.md the repo's own")
     return 0
 
 
