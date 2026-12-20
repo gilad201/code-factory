@@ -91,7 +91,7 @@ def test_a_repo_in_two_projects_is_a_problem_doctor_names(two):
 
 def test_doctor_lists_the_projects(two):
     check = {c.name: c for c in doctor.machine(lambda c: subprocess.CompletedProcess(c, 0, "v", ""), two, repos={})}["projects"]
-    assert check.ok and "acme (2 repos" in check.detail and "demo (1 repos" in check.detail
+    assert check.ok and "acme (2 repos" in check.detail and "demo (1 repo," in check.detail
 
 
 # A task and its project ---------------------------------------------------------------------------------
