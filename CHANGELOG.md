@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-12-20
+
 ### Changed
 
 - `cfl status <task>` and the README say a task's cost is at API prices: on a subscription it's an
@@ -216,7 +218,8 @@ The first public release. Install it with `uv tool install factory-floor`; the c
   when it finds them. Docker and an external `CFL_DSN` work too.
 - Apache-2.0. CI on GitHub Actions (lint, tests against Postgres, build), and a tag-triggered PyPI release.
 
-[Unreleased]: https://github.com/gilad201/code-factory/compare/v0.4.5...HEAD
+[Unreleased]: https://github.com/gilad201/code-factory/compare/v0.4.6...HEAD
+[0.4.6]: https://github.com/gilad201/code-factory/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/gilad201/code-factory/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/gilad201/code-factory/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/gilad201/code-factory/compare/v0.4.2...v0.4.3
