@@ -10,6 +10,7 @@ an upgrade of cfl updates them. A skill of that name that is already there and i
 as it is. In the code-factory repo, .claude/skills/<name> links here, so there is one copy.
 """
 
+import json
 import os
 from pathlib import Path
 
@@ -24,6 +25,16 @@ def source(name: str) -> Path:
 def folder() -> Path:
     """Your Claude's skills folder."""
     return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "skills"
+
+
+def mcp_connected() -> bool:
+    """Whether your Claude has the cfl MCP at user scope (claude mcp add --scope user cfl -- cfl mcp)."""
+    base = os.environ.get("CLAUDE_CONFIG_DIR")
+    config = Path(base) / ".claude.json" if base else Path.home() / ".claude.json"
+    try:
+        return "cfl" in json.loads(config.read_text()).get("mcpServers", {})
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def state(name: str) -> str:

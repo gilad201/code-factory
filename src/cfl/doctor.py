@@ -72,6 +72,10 @@ def machine(
     return checks
 
 
+def plural(n: int, word: str) -> str:
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
 def _projects() -> list[Check]:
     """Each project and its repos, when there is more than one; a repo in two projects, or a missing root, fails."""
     from cfl import projects
@@ -85,7 +89,7 @@ def _projects() -> list[Check]:
         return [Check("projects", False, "; ".join(problems))]
     if len(every) < 2:
         return []
-    shown = "; ".join(f"{p.id} ({len(p.known_repos())} repos, {p.root})" for p in every.values())
+    shown = "; ".join(f"{p.id} ({plural(len(p.known_repos()), 'repo')}, {p.root})" for p in every.values())
     return [Check("projects", True, shown)]
 
 

@@ -235,6 +235,9 @@ def test_status_with_an_id_shows_that_task(state, capsys):
     assert "project: acme" in out and "develop    finished  sonnet" in out and "waiting for you: cents or not?" in out
     assert f"/task/{task_id}" in out
     assert cli.main(["status", "t-nope"]) == 1 and "no task t-nope" in capsys.readouterr().err
+    state.execute("UPDATE tasks SET state = 'done' WHERE id = %s", (task_id,))
+    assert cli.main(["status", task_id]) == 0
+    assert "waiting for you" not in capsys.readouterr().out  # a done task waits for nothing
 
 
 @pytest.mark.pg

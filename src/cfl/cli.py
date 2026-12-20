@@ -52,7 +52,9 @@ def shown_reason(reason: str | None) -> str:
 def run_skills(args: argparse.Namespace) -> int:
     print(f"cfl: Claude skills in {skills.folder()}")
     skills.install()
-    print("Your Claude loads them in its next session. Connect it too: claude mcp add --scope user cfl -- cfl mcp")
+    print("Your Claude loads them in its next session.")
+    if not skills.mcp_connected():
+        print("Connect it to cfl too: claude mcp add --scope user cfl -- cfl mcp")
     return 0
 
 
@@ -222,7 +224,7 @@ def show_task(task_id: str) -> int:
         if unit.get("pr_url"):
             print(f"  PR: {unit['pr_url']}  ({unit['state']})")
     for decision in info["decisions"]:
-        if decision.get("answer") is None:
+        if decision.get("answer") is None and task["state"] not in ops.ENDED_STATES:
             print(f"  waiting for you: {decision['question']}")
     print(f"  dashboard: http://{paths.DASHBOARD_HOST}:{paths.dashboard_port()}/task/{task['id']}")
     return 0
