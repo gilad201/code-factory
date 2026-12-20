@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `cfl status <task>` and the README say a task's cost is at API prices: on a subscription it's an
+  estimate, not money spent per run.
+
 ## [0.4.5] - 2026-12-20
 
 ### Fixed

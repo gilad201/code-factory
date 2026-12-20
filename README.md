@@ -48,7 +48,7 @@ with a real bug and a missing feature, and a FACTORY.md ready to go.
   paths are off limits and which need a person. The factory proves its work with your own checks.
 - **The right model, and agent, for each step.** A cheap model classifies, a strong one plans and
   reviews, another writes the code. Claude Code by default; Codex for any step you choose
-  (`models.develop = "codex:gpt-6-luna"`), so one model family can review another's work ([docs/agents.md](https://github.com/gilad201/code-factory/blob/main/docs/agents.md)). Every step's cost is recorded, and a budget can cap each step.
+  (`models.develop = "codex:gpt-6-luna"`), so one model family can review another's work ([docs/agents.md](https://github.com/gilad201/code-factory/blob/main/docs/agents.md)). Every step records its tokens and what they would cost at API prices (on a Claude subscription that's an estimate, not money spent per run), and a budget can cap each step.
 - **When a step fails, take it over.** The failure comes to you with the step and the reason.
   `cfl attach <task>` opens that step's own session in the task's worktree. Fix it with the model; when
   you exit, your change is committed and the task goes on to review, checks and the PR.
