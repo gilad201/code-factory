@@ -232,7 +232,7 @@ def test_status_with_an_id_shows_that_task(state, capsys):
     assert cli.main(["status", task_id]) == 0
     out = capsys.readouterr().out
     assert out.startswith(f"{task_id}  fix-split  new  fix the split")
-    assert "project: acme" in out and "develop    finished  sonnet" in out and "waiting for you: cents or not?" in out
+    assert "project: acme" in out and "cost: $0.00 (at API prices)" in out and "develop    finished  sonnet" in out and "waiting for you: cents or not?" in out
     assert f"/task/{task_id}" in out
     assert cli.main(["status", "t-nope"]) == 1 and "no task t-nope" in capsys.readouterr().err
     state.execute("UPDATE tasks SET state = 'done' WHERE id = %s", (task_id,))

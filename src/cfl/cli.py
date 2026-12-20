@@ -210,7 +210,7 @@ def show_task(task_id: str) -> int:
     if task.get("reason"):
         print(f"  reason: {shown_reason(task['reason'])}")
     print(f"  project: {task.get('project') or '-'}   repos: {', '.join(task.get('repos') or []) or '-'}"
-          f"   cost: ${info['cost_usd']:.2f}")
+          f"   cost: ${info['cost_usd']:.2f} (at API prices)")
     if "/" in (task.get("position") or ""):  # a step outside the pipeline (recheck) has no place in it
         at = task["position"].split()[-1]
         steps = ["classify", *(s for s in task.get("pipeline") or () if s != "classify")]
