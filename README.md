@@ -23,7 +23,9 @@ task → classify → plan → (you approve) → develop ⇄ review → checks �
 
 - **Onboarded repos only.** `cfl onboard` sets which repos of your project the factory may touch, and
   `cfl onboard --project <id>` adds more projects to the same factory.
-  Each repo's `docs/code-factory/FACTORY.md` gives its commands, forbidden paths and decision paths.
+  Each repo's FACTORY.md gives its commands, forbidden paths and decision paths. Commit it to the repo
+  (`docs/code-factory/FACTORY.md`) so everyone's factory follows it, or keep it as your own local
+  override (`~/.code-factory/overrides/`) so the repo stays untouched.
 - **Decisions stay human.** Plan approval, review disputes and merges are yours. Everything else is
   automatic, with a dashboard and an MCP so your own Claude can operate it for you.
 - **It learns.** What you tell it on tasks becomes reviewed docs in the repo, read by every later run.
