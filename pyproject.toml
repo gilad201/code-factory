@@ -1,6 +1,6 @@
 [project]
 name = "factory-floor"
-version = "0.4.3"
+version = "0.4.4"
 description = "A local code factory: Claude Code or Codex agents plan, code, review and open draft PRs across your repos, and stop wherever a person should decide"
 readme = "README.md"
 license = "Apache-2.0"
