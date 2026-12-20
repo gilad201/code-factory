@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-20
+
 ### Added
 
 - `cfl skills` links the Claude skills that ship with cfl (use-code-factory, pr-review, onboard-repo)
@@ -201,7 +203,8 @@ The first public release. Install it with `uv tool install factory-floor`; the c
   when it finds them. Docker and an external `CFL_DSN` work too.
 - Apache-2.0. CI on GitHub Actions (lint, tests against Postgres, build), and a tag-triggered PyPI release.
 
-[Unreleased]: https://github.com/gilad201/code-factory/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/gilad201/code-factory/compare/v0.4.4...HEAD
+[0.4.4]: https://github.com/gilad201/code-factory/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/gilad201/code-factory/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/gilad201/code-factory/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/gilad201/code-factory/compare/v0.4.0...v0.4.1
