@@ -99,9 +99,19 @@ They are checked like the global settings and read from config.toml only.
 
 ### Give each repo a FACTORY.md
 
-The factory opens a PR only in a repo with `docs/code-factory/FACTORY.md` on its default branch.
-That file holds the repo's setup, test and lint commands, its forbidden paths and its decision paths,
-and they bound everything the factory does there. A repo without one is plan-only.
+A FACTORY.md holds the repo's setup, test and lint commands, its forbidden paths and its decision
+paths, and they bound everything the factory does there. The factory opens PRs only in a repo that has
+one. A repo without one is plan-only. It can live in either of two places:
+
+| | In the repo | A local override |
+|---|---|---|
+| Where | `docs/code-factory/FACTORY.md` on the default branch | `~/.code-factory/overrides/<repo folder>/FACTORY.md` |
+| Who follows it | everyone's factory | only yours |
+| How it changes | a PR, reviewed like any change | you edit the file |
+| Pick it when | a team shares the repo and the factory's rules should be the team's | you work alone, you're trying cfl out, the repo isn't yours to change, or you want your own rules |
+
+Both can exist: while your override is on, it wins (`cfl override off <repo>` goes back to the repo's).
+You can start with an override and commit it later, or never.
 
 ```sh
 cfl onboard --scaffold --yes                             # a starting FACTORY.md in each allowed repo without one
@@ -113,9 +123,8 @@ the agent, and the commands the repo's files show (npm, pnpm, yarn, bun, uv, pip
 Makefile targets). It works as written. A check it finds no evidence for only says so, and a repo with
 no test command gets `untested_paths: ["**"]`, so each PR asks a person to check the change by hand.
 
-**Without touching the repo:** put it in your overrides folder instead
-(`~/.code-factory/overrides/<repo>/FACTORY.md`, see `cfl override`). Only your factory follows it,
-and `cfl try` on a repo of yours does this for you.
+**As a local override:** put it in `~/.code-factory/overrides/<repo folder>/FACTORY.md` instead (see
+`cfl override`). `cfl try` on a repo of yours does this for you.
 
 To make it the repo's own, let your Claude finish it:
 
@@ -125,7 +134,7 @@ cfl skills                                               # links the skills that
 
 In each repo, ask your Claude to "onboard this repo to code-factory". The skill reads the repo and its
 CI, proves each command in a fresh worktree, and fills in the forbidden and decision paths. Review the
-file and merge it through a PR, like any change.
+file, then merge it through a PR like any change, or keep it as your local override.
 
 ## 3. Start it
 

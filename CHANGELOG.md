@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The docs present a repo's FACTORY.md as a choice: committed in the repo (everyone's factory follows
+  it) or kept as your local override (only yours does), with when to pick each.
+
 ## [0.4.6] - 2026-12-20
 
 ### Changed
